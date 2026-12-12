@@ -14,11 +14,12 @@ import {
   getProjectDetail,
   reorderSpread,
   replaceSpread,
+  replyAsStudio,
   resolveComment,
   uploadSpreads,
   updateStudio,
 } from "@/server/store";
-import { sendEmailOrLog } from "@/server/email";
+import { emailEnabled, sendEmailOrLog } from "@/server/email";
 import {
   projectSchema,
   reorderSpreadSchema,
@@ -182,7 +183,11 @@ export async function createShareLinkAction(formData: FormData) {
     expiresAt,
   });
 
-  const { token } = await createShareLink(userId, input);
+  const { token } = await createShareLink(userId, {
+    ...input,
+    compare: formData.get("compare") === "on",
+    remind: formData.get("remind") === "on" && emailEnabled(),
+  });
   const detail = await getProjectDetail(userId, input.projectId);
   const proofUrl = absoluteUrl(`/proof/${token}`);
 
@@ -202,6 +207,20 @@ export async function createShareLinkAction(formData: FormData) {
   redirect(
     `/dashboard/projects/${input.projectId}?shareToken=${encodeURIComponent(token)}&mail=${delivered ? "accepted" : "manual"}`,
   );
+}
+
+export async function studioReplyAction(formData: FormData) {
+  const userId = await requireUserId();
+  const { projectId, commentId } = resolveCommentSchema.parse(
+    Object.fromEntries(formData),
+  );
+  await replyAsStudio(
+    userId,
+    projectId,
+    commentId,
+    formString(formData, "body"),
+  );
+  revalidatePath("/dashboard/projects/" + projectId);
 }
 
 export async function resolveCommentAction(formData: FormData) {

@@ -1,5 +1,6 @@
 "use server";
 
+import { progress } from "@/server/progress";
 import { permit } from "@/server/rate-limit";
 import { SaveConflict } from "@/server/workspace";
 import { headers } from "next/headers";
@@ -34,6 +35,31 @@ export async function unlockProofAction(formData: FormData) {
   redirect(`/proof/${encodeURIComponent(token)}`);
 }
 
+export async function markReviewedAction(
+  token: string,
+  revision: string,
+  id: string,
+) {
+  if (typeof token !== "string" || token.length > 160) return null;
+  const proof = await getProofByToken(
+    token,
+    undefined,
+    await hasProofAccess(token),
+  );
+  if (
+    !proof ||
+    proof.revision !== revision ||
+    !proof.spreads.some((s) => s.id === id && !s.sourcePage)
+  )
+    return null;
+  return progress(
+    token,
+    revision,
+    proof.spreads.map((s) => s.id),
+    id,
+  );
+}
+
 export async function addProofCommentAction(formData: FormData) {
   const input = proofCommentSchema.parse({
     token: formData.get("token"),
@@ -51,12 +77,17 @@ export async function addProofCommentAction(formData: FormData) {
   const path = "/proof/" + encodeURIComponent(input.token);
   if (!(await permit("review"))) redirect(path + "?error=limit");
   try {
-    await addCommentByToken({ ...input, accessGranted });
+    await addCommentByToken({
+      ...input,
+      accessGranted,
+      parentId: formString(formData, "parentId") || undefined,
+    });
   } catch (e) {
     if (e instanceof SaveConflict) redirect(path + "?error=changed");
     throw e;
   }
   await recordDemoFunnel("commented", input.token);
+  if (formData.get("inline") === "1") return;
   redirect(
     path + "?saved=comment#spread-" + encodeURIComponent(input.spreadId),
   );
@@ -80,7 +111,19 @@ export async function submitProofDecisionAction(formData: FormData) {
   if (!(await permit("review"))) redirect(path + "?error=limit");
   let receipt;
   try {
+    const proof = await getProofByToken(
+      input.token,
+      input.password,
+      accessGranted,
+    );
+    if (!proof || proof.revision !== input.revision) throw new SaveConflict();
     receipt = await submitDecisionByToken({
+      reviewed: await progress(
+        input.token,
+        input.revision,
+        proof.spreads.map((s) => s.id),
+      ),
+      acceptedDigest: formString(formData, "acceptedDigest"),
       ...input,
       accessGranted,
       ipHash: hashIp(headersList.get("x-forwarded-for")),
@@ -89,5 +132,6 @@ export async function submitProofDecisionAction(formData: FormData) {
     if (e instanceof SaveConflict) redirect(path + "?error=changed");
     throw e;
   }
+  if (formData.get("inline") === "1") return receipt.id;
   redirect(path + "?receipt=" + receipt.id);
 }

@@ -1,3 +1,4 @@
+import { progress } from "@/server/progress";
 import { LockKeyhole } from "lucide-react";
 import { unlockProofAction } from "@/app/actions/proof";
 import { BrandMark, BrandWordmark } from "@/components/brand";
@@ -89,8 +90,22 @@ export default async function ProofPage({
       {token === DEMO_SHARE_TOKEN ? <DemoFunnel /> : null}
       <ProofViewer
         key={proof.revision + (proof.receipt?.id || "")}
+        reviewed={await progress(
+          token,
+          proof.revision,
+          proof.spreads.map((s) => s.id),
+        )}
         proof={{
-          studio: { name: proof.studio.name },
+          linkId: proof.linkId,
+          openDigest: proof.openDigest,
+          comparison: proof.comparison,
+          studio: {
+            name: proof.studio.name,
+            brandColor: proof.studio.brandColor,
+            logoUrl: proof.studio.logoUrl?.startsWith("https://")
+              ? proof.studio.logoUrl
+              : undefined,
+          },
           project: { id: proof.project.id, title: proof.project.title },
           version: proof.version,
           revision: proof.revision,
@@ -123,6 +138,7 @@ export default async function ProofPage({
               y,
               createdAt,
               resolvedAt,
+              replies,
             }) => ({
               id,
               spreadId,
@@ -132,10 +148,14 @@ export default async function ProofPage({
               y,
               createdAt,
               resolvedAt,
+              replies,
             }),
           ),
           receipt:
-            proof.receipt?.id === query.receipt ? proof.receipt : undefined,
+            proof.receipt?.decision === "approved" ||
+            proof.receipt?.id === query.receipt
+              ? proof.receipt
+              : undefined,
         }}
         error={query.error}
         token={token}

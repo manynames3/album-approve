@@ -12,6 +12,8 @@ Upload spreads. Collect pinned feedback. Record approval of a specific album ver
 
 **Private pilot:** [Run the separate R2-backed Worker locally](docs/deployment.md#private-pilot). This branch adds independent studio accounts, password-protected links, conflict detection, and revision-specific approval locks. The public demo does not use the pilot bucket.
 
+Reviewers mark each spread on this browser before approving. A revision resets progress. Draft comments stay in the current browser tab. Open threads must be explicitly accepted as-is or resolved before production approval. The studio and the approving link can download a text receipt. For a before/after view, create a revised version and opt into sharing previous images when creating its proof link.
+
 ## Workflow Demo
 
 [![Studio upload workspace from the desktop workflow recording](public/product/workflow-demo-desktop-poster.webp)](https://album-approve.hangi87.workers.dev/#workflow)

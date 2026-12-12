@@ -1,7 +1,14 @@
 "use client";
 
+import { useAlbumTouch } from "./use-album-touch";
+import { useRouter } from "next/navigation";
+import { Compare } from "./compare";
+import { Thread, Receipt } from "./review-details";
+import { useDrafts } from "./use-drafts";
+import { markReviewedAction } from "@/app/actions/proof";
 import Image from "next/image";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -52,6 +59,7 @@ type ProofViewerProps = {
   defaultName: string;
   defaultEmail: string;
   error?: string;
+  reviewed: string[];
 };
 
 export function ProofViewer({
@@ -60,11 +68,20 @@ export function ProofViewer({
   defaultName,
   defaultEmail,
   error,
+  reviewed: initialReviewed,
 }: ProofViewerProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [fullScreen, setFullScreen] = useState(false);
-  const [draftPin, setDraftPin] = useState<SpreadPin | null>(null);
+  const router = useRouter();
+  const [reviewed, setReviewed] = useState(initialReviewed);
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [ready, setReady] = useState("");
+  const [openOnly, setOpenOnly] = useState(false);
+  const { drafts, save, volatile } = useDrafts(
+    "proof:" + proof.linkId + ":" + proof.revision,
+  );
   const [composerOpen, setComposerOpen] = useState(false);
   const [selectedComment, setSelectedComment] = useState<string | null>(null);
   const [fallbackIdentity, setFallbackIdentity] = useState({
@@ -92,6 +109,54 @@ export function ProofViewer({
   );
 
   const activeSpread = proof.spreads[activeIndex] || proof.spreads[0];
+  const draft = drafts[activeSpread?.id];
+  const draftPin = draft?.pin ?? null;
+  function setDraftPin(pin: SpreadPin | null) {
+    save(activeSpread.id, { ...draft, body: draft?.body || "", pin });
+  }
+  const remaining = proof.spreads.filter((s) => !reviewed.includes(s.id));
+  const unsent = proof.spreads.findIndex((s) => drafts[s.id]?.body.trim());
+  const blocked =
+    remaining.length > 0 ||
+    unsent !== -1 ||
+    !!drafts.changes_requested?.body.trim();
+  const accent = /^#[\da-f]{6}$/i.test(proof.studio.brandColor || "")
+    ? proof.studio.brandColor!
+    : "#0f766e";
+  async function review() {
+    const index = activeIndex;
+    setPending(true);
+    setProblem("");
+    try {
+      const updated = await markReviewedAction(
+        token,
+        proof.revision,
+        activeSpread.id,
+      );
+      if (!updated) {
+        setProblem("This proof has changed. Refresh before reviewing.");
+        return;
+      }
+      setReviewed(updated);
+      const next = proof.spreads.findIndex(
+        (s, i) => i > index && !updated.includes(s.id),
+      );
+      const first = proof.spreads.findIndex((s) => !updated.includes(s.id));
+      if (first >= 0) moveSpread(next >= 0 ? next : first);
+      else {
+        setFullScreen(false);
+        requestAnimationFrame(() =>
+          document
+            .querySelector("[data-review-decision]")
+            ?.scrollIntoView({ block: "nearest" }),
+        );
+      }
+    } catch {
+      setProblem("Review not saved. Check your connection and retry.");
+    } finally {
+      setPending(false);
+    }
+  }
   const activeComments = proof.comments
     .filter((comment) => comment.spreadId === activeSpread?.id)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -127,24 +192,26 @@ export function ProofViewer({
     } catch {}
   }
 
+  // A cookie write refreshes server props, not the reviewer's position.
+  // ProofViewer remounts when the ordered revision changes.
+  const [spreadIds] = useState(() => proof.spreads.map((s) => s.id));
   useEffect(() => {
     function restoreSpread() {
       const id = window.location.hash.replace("#spread-", "");
-      const index = proof.spreads.findIndex((spread) => spread.id === id);
+      const index = spreadIds.indexOf(id);
       if (index >= 0) {
         setActiveIndex(index);
-        setDraftPin(null);
         setComposerOpen(false);
       }
     }
     restoreSpread();
     window.addEventListener("hashchange", restoreSpread);
     return () => window.removeEventListener("hashchange", restoreSpread);
-  }, [proof.spreads]);
+  }, [spreadIds]);
 
   useEffect(() => {
     if (composerOpen && !fullScreen) composerRef.current?.focus();
-  }, [composerOpen, fullScreen, draftPin]);
+  }, [composerOpen, fullScreen, draftPin?.x, draftPin?.y]);
 
   useEffect(() => {
     if (selectedComment) {
@@ -153,6 +220,21 @@ export function ProofViewer({
         ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   }, [selectedComment]);
+
+  const moveSpread = useCallback(
+    (index: number) => {
+      window.history.replaceState(
+        null,
+        "",
+        "#spread-" + proof.spreads[index]?.id,
+      );
+      setActiveIndex(Math.max(0, Math.min(proof.spreads.length - 1, index)));
+      setComposerOpen(false);
+      setSelectedComment(null);
+      setZoom(1);
+    },
+    [proof.spreads],
+  );
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -167,19 +249,8 @@ export function ProofViewer({
         return;
       if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
         event.preventDefault();
-        setActiveIndex((index) =>
-          Math.max(
-            0,
-            Math.min(
-              proof.spreads.length - 1,
-              index + (event.key === "ArrowRight" ? 1 : -1),
-            ),
-          ),
-        );
-        setDraftPin(null);
-        setComposerOpen(false);
-        setSelectedComment(null);
-        setZoom(1);
+        const targetIndex = activeIndex + (event.key === "ArrowRight" ? 1 : -1);
+        if (proof.spreads[targetIndex]) moveSpread(targetIndex);
       }
       if (event.key === "+" || event.key === "=") {
         event.preventDefault();
@@ -192,19 +263,11 @@ export function ProofViewer({
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [decisionOpen, proof.spreads.length]);
-
-  function moveSpread(index: number) {
-    setActiveIndex(Math.max(0, Math.min(proof.spreads.length - 1, index)));
-    setDraftPin(null);
-    setComposerOpen(false);
-    setSelectedComment(null);
-    setZoom(1);
-  }
+  }, [decisionOpen, proof.spreads, activeIndex, moveSpread]);
 
   function placePin(pin: SpreadPin) {
     if (locked) return;
-    setDraftPin(pin);
+    if (!draft?.parentId) setDraftPin(pin);
     setSelectedComment(null);
     setComposerOpen(true);
     setFullScreen(false);
@@ -232,8 +295,52 @@ export function ProofViewer({
     );
   }
 
+  const progressBar = !locked && !incomplete && (
+    <div className="my-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="min-w-28 text-xs text-zinc-600" aria-live="polite">
+        {reviewed.length} of {proof.spreads.length} reviewed
+        <div className="mt-1.5 h-1 rounded-full bg-zinc-200">
+          <div
+            className="h-full rounded-full transition-all"
+            style={{
+              width: (100 * reviewed.length) / proof.spreads.length + "%",
+              backgroundColor: accent,
+            }}
+          />
+        </div>
+      </div>
+      {reviewed.includes(activeSpread.id) ? (
+        remaining.length ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => moveSpread(proof.spreads.indexOf(remaining[0]))}
+          >
+            Next unreviewed
+          </Button>
+        ) : (
+          <span className="text-sm">All spreads reviewed</span>
+        )
+      ) : (
+        <Button
+          disabled={pending || ready !== activeSpread.id}
+          size="sm"
+          onClick={review}
+        >
+          <Check className="size-4" aria-hidden />
+          {pending ? "Saving..." : "Mark reviewed"}
+        </Button>
+      )}
+      {problem && (
+        <p role="alert" className="w-full text-xs text-red-700">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
   const albumSurface = (
     <AlbumSurface
+      onReady={setReady}
       spread={activeSpread}
       projectTitle={proof.project.title}
       index={activeIndex}
@@ -245,6 +352,7 @@ export function ProofViewer({
       selectedPin={selectedComment}
       onPlacePin={locked ? undefined : placePin}
       onSelectPin={(id) => {
+        setOpenOnly(false);
         setSelectedComment(id);
         setFullScreen(false);
       }}
@@ -264,10 +372,25 @@ export function ProofViewer({
           Generated sample wedding album. Public preview: use sample files only.
         </div>
       ) : null}
-      <header className="border-b border-zinc-200">
+      <header
+        style={{ borderTop: "3px solid " + accent }}
+        className="border-b border-zinc-200"
+      >
         <div className="mx-auto flex max-w-[1720px] flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-7">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-zinc-500">
+            <p className="flex items-center gap-2 text-xs font-medium text-zinc-600 [overflow-wrap:anywhere]">
+              {proof.studio.logoUrl && (
+                <Image
+                  unoptimized
+                  referrerPolicy="no-referrer"
+                  src={proof.studio.logoUrl}
+                  width={96}
+                  height={32}
+                  className="max-h-8 w-auto max-w-24 object-contain"
+                  alt=""
+                  onError={(e) => (e.currentTarget.hidden = true)}
+                />
+              )}
               {proof.studio.name}
             </p>
             <h1 className="mt-1 break-words text-xl font-medium">
@@ -301,6 +424,14 @@ export function ProofViewer({
             {formatDateTime(proof.receipt.createdAt)} · Receipt{" "}
             {proof.receipt.id}
           </span>
+          <Receipt
+            studio={proof.studio.name}
+            title={proof.project.title}
+            number={proof.version.versionNumber}
+            count={proof.spreads.length}
+            record={proof.receipt}
+            revision={proof.revision}
+          />
         </div>
       ) : null}
 
@@ -312,11 +443,13 @@ export function ProofViewer({
           aria-label="Album spreads"
           className="min-w-0 bg-zinc-50 p-3 sm:p-6"
         >
+          <Compare proof={proof} index={activeIndex} onMove={moveSpread} />
           {!fullScreen ? (
             albumSurface
           ) : (
             <div className="h-[min(62svh,620px)]" />
           )}
+          {progressBar}
           <div className="mt-5 flex items-center justify-between gap-3 text-xs text-zinc-500">
             <span>{proof.spreads.length} spreads</span>
             <a href="#feedback" className="text-teal-800 underline">
@@ -342,6 +475,9 @@ export function ProofViewer({
                     (index + 1) +
                     (sample ? ": " + sample.title : "")
                   }
+                  title={
+                    reviewed.includes(spread.id) ? "Reviewed" : "Not reviewed"
+                  }
                   aria-current={index === activeIndex ? "true" : undefined}
                   className={
                     "w-28 shrink-0 rounded-md border p-1.5 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 " +
@@ -361,6 +497,12 @@ export function ProofViewer({
                   />
                   <span className="mt-1.5 flex justify-between gap-2 text-[11px] text-zinc-500">
                     <span>
+                      {reviewed.includes(spread.id) && (
+                        <Check
+                          aria-label="Reviewed"
+                          className="inline size-3 text-teal-800"
+                        />
+                      )}{" "}
                       {index + 1}
                       {sample ? " · " + sample.title : ""}
                     </span>
@@ -394,23 +536,49 @@ export function ProofViewer({
                 variant="outline"
                 className="mt-4 w-full"
                 onClick={() => {
-                  setDraftPin(null);
                   setComposerOpen(true);
                 }}
               >
-                <MessageSquarePlus className="size-4" aria-hidden /> Add comment
+                <MessageSquarePlus className="size-4" aria-hidden />{" "}
+                {draft?.body || draftPin ? "Resume draft" : "Add comment"}
               </Button>
             ) : null}
 
             {!locked && composerOpen ? (
               <form
-                action={addProofCommentAction}
+                action={async (data) => {
+                  data.set("inline", "1");
+                  await addProofCommentAction(data);
+                  save(activeSpread.id);
+                  setComposerOpen(false);
+                  router.replace(
+                    location.pathname +
+                      "?saved=comment#spread-" +
+                      activeSpread.id,
+                    { scroll: false },
+                  );
+                  router.refresh();
+                }}
                 key={activeSpread.id}
                 className="mt-4 space-y-3"
               >
                 <input type="hidden" name="token" value={token} />
                 <input type="hidden" name="revision" value={proof.revision} />
                 <input type="hidden" name="spreadId" value={activeSpread.id} />
+                {draft?.parentId && (
+                  <>
+                    <input
+                      type="hidden"
+                      name="parentId"
+                      value={draft.parentId}
+                    />
+                    <p className="line-clamp-3 text-xs text-zinc-600">
+                      Reply to:{" "}
+                      {activeComments.find((c) => c.id === draft.parentId)
+                        ?.body || "Thread no longer available"}
+                    </p>
+                  </>
+                )}
                 {draftPin ? (
                   <>
                     <input type="hidden" name="x" value={draftPin.x} />
@@ -419,7 +587,11 @@ export function ProofViewer({
                 ) : null}
                 <div className="flex items-center justify-between gap-2">
                   <Label htmlFor="comment-body">
-                    {draftPin ? "Pinned comment" : "Spread comment"}
+                    {draft?.parentId
+                      ? "Your reply"
+                      : draftPin
+                        ? "Pinned comment"
+                        : "Spread comment"}
                   </Label>
                   <Button
                     type="button"
@@ -429,7 +601,6 @@ export function ProofViewer({
                     title="Cancel comment"
                     onClick={() => {
                       setComposerOpen(false);
-                      setDraftPin(null);
                     }}
                   >
                     <X className="size-4" aria-hidden />
@@ -438,6 +609,10 @@ export function ProofViewer({
                 <Textarea
                   ref={composerRef}
                   id="comment-body"
+                  value={draft?.body || ""}
+                  onChange={(e) =>
+                    save(activeSpread.id, { ...draft, body: e.target.value })
+                  }
                   name="body"
                   required
                   minLength={2}
@@ -445,6 +620,23 @@ export function ProofViewer({
                   rows={3}
                   placeholder="What would you like changed?"
                 />
+                {draft && (
+                  <button
+                    type="button"
+                    className="mr-3 text-xs text-red-800 underline"
+                    onClick={() => {
+                      save(activeSpread.id);
+                      setComposerOpen(false);
+                    }}
+                  >
+                    Discard draft
+                  </button>
+                )}
+                {volatile && (
+                  <p className="text-xs">
+                    Storage unavailable. Reloading will clear this draft.
+                  </p>
+                )}
                 {draftPin ? (
                   <button
                     type="button"
@@ -463,18 +655,56 @@ export function ProofViewer({
                   onChange={changeIdentity}
                 />
                 <SubmitButton pendingLabel="Saving comment...">
-                  <MessageSquarePlus className="size-4" aria-hidden /> Save
-                  comment
+                  <MessageSquarePlus className="size-4" aria-hidden />{" "}
+                  {draft?.parentId ? "Send reply" : "Save comment"}
                 </SubmitButton>
               </form>
             ) : null}
           </section>
 
+          <label className="flex items-center gap-2 px-5 pt-4 text-xs">
+            <input
+              type="checkbox"
+              checked={openOnly}
+              onChange={(e) => setOpenOnly(e.target.checked)}
+            />
+            Open across album ({unresolvedCount})
+          </label>
           <section
             data-comment-list
             className="max-h-[440px] overflow-y-auto p-5 lg:max-h-[min(45svh,440px)]"
           >
-            {activeComments.length ? (
+            {openOnly ? (
+              <ul className="space-y-4">
+                {!unresolvedCount && (
+                  <li className="text-sm">No open comments.</li>
+                )}
+                {proof.comments
+                  .filter((c) => !c.resolvedAt)
+                  .map((c) => {
+                    const i = proof.spreads.findIndex(
+                      (s) => s.id === c.spreadId,
+                    );
+                    return (
+                      <li key={c.id}>
+                        <button
+                          className="w-full text-left text-sm [overflow-wrap:anywhere]"
+                          onClick={() => {
+                            moveSpread(i);
+                            setOpenOnly(false);
+                            setSelectedComment(c.id);
+                          }}
+                        >
+                          <span className="block text-xs font-semibold text-teal-800">
+                            Spread {i + 1} · {c.authorName}
+                          </span>
+                          {c.body}
+                        </button>
+                      </li>
+                    );
+                  })}
+              </ul>
+            ) : activeComments.length ? (
               <ol className="space-y-5">
                 {activeComments.map((comment, index) => (
                   <li
@@ -518,6 +748,25 @@ export function ProofViewer({
                     <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-zinc-600">
                       {comment.body}
                     </p>
+                    <Thread replies={comment.replies} />
+                    {!locked && !comment.resolvedAt && (
+                      <button
+                        className="mt-2 text-xs font-medium underline underline-offset-4"
+                        disabled={
+                          !!draft?.body && draft.parentId !== comment.id
+                        }
+                        onClick={() => {
+                          save(activeSpread.id, {
+                            parentId: comment.id,
+                            body: draft?.body || "",
+                          });
+                          setComposerOpen(true);
+                          composerRef.current?.focus();
+                        }}
+                      >
+                        Reply
+                      </button>
+                    )}
                   </li>
                 ))}
               </ol>
@@ -544,6 +793,35 @@ export function ProofViewer({
             ) : (
               <>
                 <h2 className="text-sm font-semibold">Finish your review</h2>
+                {remaining.length > 0 && (
+                  <button
+                    className="mt-2 text-left text-xs underline"
+                    onClick={() => {
+                      moveSpread(proof.spreads.indexOf(remaining[0]));
+                      document
+                        .querySelector("[data-album-viewport]")
+                        ?.scrollIntoView({ block: "center" });
+                    }}
+                  >
+                    Review {remaining.length} remaining before approval
+                  </button>
+                )}
+                {unsent !== -1 && (
+                  <button
+                    className="mt-2 block text-xs underline"
+                    onClick={() => {
+                      moveSpread(unsent);
+                      setComposerOpen(true);
+                    }}
+                  >
+                    Send or discard your draft on spread {unsent + 1}
+                  </button>
+                )}
+                {drafts.changes_requested?.body && (
+                  <p className="mt-2 text-xs">
+                    Finish or clear your change request before approval.
+                  </p>
+                )}
                 <p className="mt-2 text-xs leading-5 text-zinc-500">
                   Your decision is recorded against version{" "}
                   {proof.version.versionNumber}. {unresolvedCount} open{" "}
@@ -552,6 +830,7 @@ export function ProofViewer({
                 </p>
                 <Button
                   className="mt-4 w-full"
+                  disabled={blocked}
                   onClick={() => finishReview("approved")}
                 >
                   <CheckCircle2 className="size-4" aria-hidden /> Approve album
@@ -599,6 +878,7 @@ export function ProofViewer({
             Album spread detail view.
           </DialogDescription>
           {albumSurface}
+          {progressBar}
         </DialogContent>
       </Dialog>
 
@@ -615,10 +895,48 @@ export function ProofViewer({
               ? " There are " + unresolvedCount + " open comments."
               : ""}
           </DialogDescription>
-          <form action={submitProofDecisionAction} className="space-y-4">
+          <form
+            action={async (data) => {
+              data.set("inline", "1");
+              const receipt = await submitProofDecisionAction(data);
+              if (receipt) {
+                save(decision);
+                router.replace(location.pathname + "?receipt=" + receipt);
+              }
+            }}
+            className="space-y-4"
+          >
             <input type="hidden" name="token" value={token} />
             <input type="hidden" name="revision" value={proof.revision} />
             <input type="hidden" name="decision" value={decision} />
+            {decision === "approved" && unresolvedCount > 0 && (
+              <fieldset className="space-y-2 rounded-md bg-amber-50 p-3 text-sm">
+                <legend className="sr-only">Open comments</legend>
+                {proof.comments
+                  .filter((c) => !c.resolvedAt)
+                  .map((c) => (
+                    <div key={c.id} className="[overflow-wrap:anywhere]">
+                      <strong>
+                        Spread{" "}
+                        {proof.spreads.findIndex((s) => s.id === c.spreadId) +
+                          1}
+                      </strong>{" "}
+                      · {c.body}
+                      <Thread replies={c.replies} />
+                    </div>
+                  ))}
+                <label className="flex gap-2">
+                  <input
+                    type="checkbox"
+                    name="acceptedDigest"
+                    required
+                    value={proof.openDigest}
+                  />
+                  Accept these comments as-is and close them without further
+                  changes.
+                </label>
+              </fieldset>
+            )}
             <ReviewerFields
               prefix="decision"
               nameField="clientName"
@@ -635,6 +953,8 @@ export function ProofViewer({
               </Label>
               <Textarea
                 id="decision-message"
+                value={drafts[decision]?.body || ""}
+                onChange={(e) => save(decision, { body: e.target.value })}
                 name="message"
                 maxLength={1200}
                 required={decision === "changes_requested"}
@@ -727,6 +1047,7 @@ function SubmitButton({
 }
 
 function AlbumSurface({
+  onReady,
   spread,
   projectTitle,
   index,
@@ -742,6 +1063,7 @@ function AlbumSurface({
   onZoom,
   onFullScreen,
 }: {
+  onReady: (s: string) => void;
   spread: GuestProof["spreads"][number];
   projectTitle: string;
   index: number;
@@ -758,6 +1080,36 @@ function AlbumSurface({
   onFullScreen: () => void;
 }) {
   const viewportRef = useRef<HTMLDivElement>(null);
+  useAlbumTouch(viewportRef, index, count, zoom, onZoom, onMove);
+  const previous = useRef(index);
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (el && previous.current !== index) {
+      el.scrollTo(0, 0);
+      const page = el.querySelector("[data-spread-canvas]");
+      if (page && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const direction = index > previous.current ? 1 : -1;
+        const origin = direction === 1 ? "left center" : "right center";
+        page.animate(
+          [
+            {
+              transformOrigin: origin,
+              transform:
+                "perspective(1400px) rotateY(" + direction * 38 + "deg)",
+              filter: "brightness(.83)",
+            },
+            {
+              transformOrigin: origin,
+              transform: "perspective(1400px) rotateY(0deg)",
+              filter: "brightness(1)",
+            },
+          ],
+          { duration: 410, easing: "cubic-bezier(.2,.7,.25,1)" },
+        );
+      }
+    }
+    previous.current = index;
+  }, [index]);
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
   const width = spread.width || 1400;
   const height = spread.height || 900;
@@ -866,6 +1218,7 @@ function AlbumSurface({
       </div>
       <div
         ref={viewportRef}
+        style={{ touchAction: zoom === 1 ? "pan-y" : "pan-x pan-y" }}
         data-album-viewport
         className={
           "overflow-auto bg-zinc-100/80 p-4 " +
@@ -883,6 +1236,7 @@ function AlbumSurface({
         >
           <SpreadCanvas
             key={spread.id + spread.signedUrl}
+            onReady={() => onReady(spread.id)}
             src={spread.signedUrl}
             alt={projectTitle + " spread " + (index + 1)}
             width={width}

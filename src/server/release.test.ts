@@ -71,100 +71,152 @@ it("separates studio accounts, normalizes sign-in and expires signed sessions", 
   expect(verifySessionValue(session)).toBeNull();
 });
 
-it("rejects stale decisions, locks approved files and opens a separate revision", async () => {
-  const owner = await registerStudio("Studio", user, password);
-  const { project, version } = await createProject(owner, {
-    ...client,
-    title: "Wedding",
-  });
-  const album = { projectId: project.id, albumVersionId: version.id };
-  await expect(createShareLink(owner, album)).rejects.toThrow();
-  const file = new File(
-    [
-      Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jOa0AAAAASUVORK5CYII=",
-        "base64",
-      ),
-    ],
-    "one.png",
-    { type: "image/png" },
-  );
-  await uploadSpreads(owner, { ...album, files: [file] });
-  const { token } = await createShareLink(owner, { ...album, password });
-  expect(await getProofByToken(token)).toBeNull();
-  const before = (await getProofByToken(token, password))!;
-  const target = { ...album, spreadId: before.spreads[0].id };
-  await replaceSpread(owner, { ...target, file });
-  const decision = {
-    token,
-    password,
-    ...client,
-    decision: "approved" as const,
-    confirmed: true,
-    revision: before.revision,
-  };
-  await expect(submitDecisionByToken(decision)).rejects.toThrow(SaveConflict);
-  await expect(
-    addCommentByToken({
+it(
+  "rejects stale decisions, locks approved files and opens a separate revision",
+  { timeout: 15000 },
+  async () => {
+    const owner = await registerStudio("Studio", user, password);
+    const { project, version } = await createProject(owner, {
+      ...client,
+      title: "Wedding",
+    });
+    const album = { projectId: project.id, albumVersionId: version.id };
+    await expect(createShareLink(owner, album)).rejects.toThrow();
+    const file = new File(
+      [
+        Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jOa0AAAAASUVORK5CYII=",
+          "base64",
+        ),
+      ],
+      "one.png",
+      { type: "image/png" },
+    );
+    await uploadSpreads(owner, { ...album, files: [file] });
+    const { token } = await createShareLink(owner, { ...album, password });
+    expect(await getProofByToken(token)).toBeNull();
+    const before = (await getProofByToken(token, password))!;
+    const target = { ...album, spreadId: before.spreads[0].id };
+    await replaceSpread(owner, { ...target, file });
+    const decision = {
+      token,
+      password,
+      ...client,
+      decision: "approved" as const,
+      confirmed: true,
+      revision: before.revision,
+    };
+    await expect(submitDecisionByToken(decision)).rejects.toThrow(SaveConflict);
+    await expect(
+      addCommentByToken({
+        ...decision,
+        authorName: "Tester",
+        authorEmail: user,
+        body: "Outdated",
+        spreadId: target.spreadId,
+      }),
+    ).rejects.toThrow();
+    const current = (await getProofByToken(token, password))!;
+    expect(current.revision).not.toBe(before.revision);
+    decision.revision = current.revision;
+    await expect(
+      submitDecisionByToken({ ...decision, confirmed: false }),
+    ).rejects.toThrow();
+    await expect(submitDecisionByToken(decision)).rejects.toThrow(SaveConflict);
+    const note = {
       ...decision,
-      authorName: "Tester",
-      authorEmail: user,
-      body: "Outdated",
       spreadId: target.spreadId,
-    }),
-  ).rejects.toThrow();
-  const current = (await getProofByToken(token, password))!;
-  expect(current.revision).not.toBe(before.revision);
-  decision.revision = current.revision;
-  await expect(
-    submitDecisionByToken({ ...decision, confirmed: false }),
-  ).rejects.toThrow();
-  const receipt = await submitDecisionByToken(decision);
-  expect((await getProofByToken(token, password))?.receipt?.id).toBe(
-    receipt.id,
-  );
-  await expect(submitDecisionByToken(decision)).rejects.toThrow(SaveConflict);
-  await expect(deleteSpread(owner, target)).rejects.toThrow();
-  await expect(
-    reorderSpread(owner, { ...target, direction: "down" }),
-  ).rejects.toThrow();
-  await expect(replaceSpread(owner, { ...target, file })).rejects.toThrow();
-  await expect(
-    uploadSpreads(owner, { ...album, files: [file] }),
-  ).rejects.toThrow();
-  const { token: second, link } = await createShareLink(owner, album);
-  expect((await getProofByToken(second))?.version.status).toBe("approved");
-  const copy = await createAlbumVersion(owner, project.id);
-  const { token: next } = await createShareLink(owner, {
-    ...album,
-    albumVersionId: copy.id,
-  });
-  const draft = (await getProofByToken(next))!;
-  expect(draft.spreads[0].id).not.toBe(target.spreadId);
-  expect(draft.spreads[0].storageKey).toBe(current.spreads[0].storageKey);
-  expect(draft.receipt).toBeUndefined();
-  await createAlbumVersion(owner, project.id);
-  expect(await getProofByToken(next)).toBeNull();
-  await expect(
-    createShareLink(owner, { ...album, albumVersionId: copy.id }),
-  ).rejects.toThrow();
-  await deleteSpread(owner, {
-    ...album,
-    albumVersionId: copy.id,
-    spreadId: draft.spreads[0].id,
-  });
-  expect((await readStoredAsset(current.spreads[0].storageKey)).size).toBe(
-    file.size,
-  );
-  await revokeShareLink(owner, project.id, link.id);
-  expect(await getProofByToken(second)).toBeNull();
-  expect((await getProofByToken(token, password))?.receipt?.id).toBe(
-    receipt.id,
-  );
-  await archiveProject(owner, project.id);
-  expect(await getProofByToken(next)).toBeNull();
-  expect(await getProofByToken(second)).toBeNull();
-});
+      authorName: "Guest",
+      authorEmail: user,
+      body: "Keep this one",
+    };
+    const parent = await addCommentByToken(note);
+    const stale = (await getProofByToken(token, password))!;
+    await addCommentByToken({
+      ...note,
+      parentId: parent.id,
+      body: "Second thought",
+    });
+    const answered = (await getProofByToken(token, password))!;
+    expect(answered.openDigest).not.toBe(stale.openDigest);
+    await expect(
+      submitDecisionByToken({
+        ...decision,
+        reviewed: [target.spreadId],
+        acceptedDigest: stale.openDigest,
+      }),
+    ).rejects.toThrow(SaveConflict);
+    const receipt = await submitDecisionByToken({
+      acceptedDigest: answered.openDigest,
+      ...decision,
+      reviewed: [target.spreadId],
+    });
+    expect((await getProofByToken(token, password))?.receipt?.id).toBe(
+      receipt.id,
+    );
+    await expect(submitDecisionByToken(decision)).rejects.toThrow(SaveConflict);
+    await expect(deleteSpread(owner, target)).rejects.toThrow();
+    await expect(
+      reorderSpread(owner, { ...target, direction: "down" }),
+    ).rejects.toThrow();
+    await expect(replaceSpread(owner, { ...target, file })).rejects.toThrow();
+    await expect(
+      uploadSpreads(owner, { ...album, files: [file] }),
+    ).rejects.toThrow();
+    const { token: second, link } = await createShareLink(owner, album);
+    expect((await getProofByToken(second))?.version.status).toBe("approved");
+    const copy = await createAlbumVersion(owner, project.id);
+    const { token: next } = await createShareLink(owner, {
+      ...album,
+      albumVersionId: copy.id,
+    });
+    const draft = (await getProofByToken(next))!;
+    expect(draft.spreads[0].id).not.toBe(target.spreadId);
+    expect(draft.spreads[0].storageKey).toBe(current.spreads[0].storageKey);
+    expect(draft.receipt).toBeUndefined();
+    expect(draft.comparison).toBeUndefined();
+    const share = await createShareLink(owner, {
+      ...album,
+      albumVersionId: copy.id,
+      compare: true,
+    });
+    await replaceSpread(owner, {
+      ...album,
+      albumVersionId: copy.id,
+      spreadId: draft.spreads[0].id,
+      file,
+    });
+    expect(
+      (await getProofByToken(share.token))?.comparison?.entries[0],
+    ).toMatchObject({
+      changed: true,
+      previousNumber: 1,
+      before: expect.any(String),
+    });
+    expect((await getProofByToken(next))?.comparison).toBeUndefined();
+    await createAlbumVersion(owner, project.id);
+    expect(await getProofByToken(next)).toBeNull();
+    await expect(
+      createShareLink(owner, { ...album, albumVersionId: copy.id }),
+    ).rejects.toThrow();
+    await deleteSpread(owner, {
+      ...album,
+      albumVersionId: copy.id,
+      spreadId: draft.spreads[0].id,
+    });
+    expect((await readStoredAsset(current.spreads[0].storageKey)).size).toBe(
+      file.size,
+    );
+    await revokeShareLink(owner, project.id, link.id);
+    expect(await getProofByToken(second)).toBeNull();
+    expect((await getProofByToken(token, password))?.receipt?.id).toBe(
+      receipt.id,
+    );
+    await archiveProject(owner, project.id);
+    expect(await getProofByToken(next)).toBeNull();
+    expect(await getProofByToken(second)).toBeNull();
+  },
+);
 
 it("does not lose a concurrent save", async () => {
   const owner = await registerStudio("Studio", user, password);

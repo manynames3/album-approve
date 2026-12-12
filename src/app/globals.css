@@ -139,3 +139,7 @@ select,
 textarea {
   font: inherit;
 }
+
+label:has([data-open-only]:checked) + div [data-resolved="true"] {
+  display: none;
+}

@@ -293,11 +293,23 @@ try {
       .getAttribute("required")) !== null,
   );
   await page.keyboard.press("Escape");
+  assert(
+    await page
+      .getByRole("button", { name: "Approve album", exact: true })
+      .isDisabled(),
+  );
+  for (let i = 1; i <= 4; i++) {
+    await page
+      .getByRole("button", { name: "Mark reviewed", exact: true })
+      .click();
+    await page.getByText(i + " of 4 reviewed").waitFor();
+  }
   await page
     .getByRole("button", { name: "Approve album", exact: true })
     .click();
   await page.getByRole("dialog").waitFor();
   await capture(page, "approval-detail", page.getByRole("dialog"));
+  await page.locator("[name=acceptedDigest]").check();
   await page.getByLabel(/I approve version 1 for production/).check();
   await page
     .getByRole("button", { name: "Confirm approval", exact: true })

@@ -19,6 +19,7 @@ type SpreadCanvasProps = {
   width: number;
   height: number;
   priority?: boolean;
+  onReady?: () => void;
   pins?: CanvasComment[];
   draftPin?: SpreadPin | null;
   selectedPin?: string | null;
@@ -32,6 +33,7 @@ export function SpreadCanvas({
   width,
   height,
   priority = false,
+  onReady,
   pins = [],
   draftPin,
   selectedPin,
@@ -74,7 +76,10 @@ export function SpreadCanvas({
         unoptimized
         priority={priority}
         draggable={false}
-        onLoad={() => setStatus("ready")}
+        onLoad={() => {
+          setStatus("ready");
+          onReady?.();
+        }}
         onError={() => setStatus("error")}
         className="block h-auto w-full select-none"
       />

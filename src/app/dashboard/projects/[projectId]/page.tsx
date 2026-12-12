@@ -1,3 +1,5 @@
+import { Receipt, Thread } from "@/components/proof/review-details";
+import { emailEnabled } from "@/server/email";
 import { hashShareToken } from "@/server/security";
 import Link from "next/link";
 import type React from "react";
@@ -17,6 +19,7 @@ import {
   createShareLinkAction,
   revokeShareLinkAction,
   createVersionAction,
+  studioReplyAction,
   resolveCommentAction,
 } from "@/app/actions/dashboard";
 import { SpreadManager } from "@/components/dashboard/spread-manager";
@@ -330,6 +333,29 @@ export default async function ProjectPage({
                           type="datetime-local"
                         />
                       </div>
+                      {version.versionNumber > 1 && (
+                        <label className="flex items-start gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            className="mt-1"
+                            name="compare"
+                          />
+                          Share previous images from v
+                          {version.versionNumber - 1} for comparison
+                        </label>
+                      )}
+                      {emailEnabled() &&
+                        user.emailVerifiedAt &&
+                        !version.approvedAt && (
+                          <label className="flex items-start gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              className="mt-1"
+                              name="remind"
+                            />
+                            Email one reminder after 3 days without a response
+                          </label>
+                        )}
                       <Button
                         disabled={
                           !version.spreads.length ||
@@ -359,6 +385,22 @@ export default async function ProjectPage({
                           />
                           <p>
                             Created {formatDateTime(l.createdAt)} ·{" "}
+                            {l.comparisonRevision && "Comparison enabled · "}
+                            {l.remindedAt
+                              ? "Reminder sent · "
+                              : l.reminderClaimedAt
+                                ? "Reminder delivery unconfirmed · "
+                                : l.reminderAt &&
+                                    version.status === "shared" &&
+                                    !version.comments.some(
+                                      (c) => c.createdAt >= l.createdAt,
+                                    ) &&
+                                    !version.shareLinks.some(
+                                      (x) => x.createdAt > l.createdAt,
+                                    ) &&
+                                    (!l.expiresAt || l.expiresAt > l.reminderAt)
+                                  ? "Reminder scheduled · "
+                                  : null}
                             {l.passwordHash ? "Password required" : "Link only"}
                             <br />
                             {l.expiresAt
@@ -411,9 +453,20 @@ export default async function ProjectPage({
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  {!!version.comments.length && (
+                    <label className="flex gap-2 text-sm">
+                      <input type="checkbox" data-open-only />
+                      Only unresolved (
+                      {version.comments.filter((c) => !c.resolvedAt).length})
+                    </label>
+                  )}
                   <div className="grid gap-4 lg:grid-cols-2">
                     {version.comments.map((comment) => (
-                      <div key={comment.id} className="rounded-lg border p-4">
+                      <div
+                        key={comment.id}
+                        data-resolved={!!comment.resolvedAt}
+                        className="min-w-0 [overflow-wrap:anywhere] rounded-lg border p-4"
+                      >
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <p className="font-medium">{comment.authorName}</p>
@@ -422,20 +475,43 @@ export default async function ProjectPage({
                               {formatDateTime(comment.createdAt)}
                             </p>
                           </div>
-                          <StatusBadge
-                            status={
-                              comment.resolvedAt
-                                ? "approved"
-                                : "changes_requested"
-                            }
-                          />
+                          <span className="text-xs text-zinc-600">
+                            {comment.resolvedAt ? "Resolved" : "Open"}
+                          </span>
                         </div>
                         <p className="mt-3 text-sm text-zinc-700">
                           {comment.body}
                         </p>
-                        {!comment.resolvedAt ? (
+                        <Thread replies={comment.replies} />
+                        {!comment.resolvedAt &&
+                        !version.approvedAt &&
+                        project.status === "active" ? (
                           <>
                             <Separator className="my-4" />
+                            <form
+                              action={studioReplyAction}
+                              className="mb-2 flex gap-2"
+                            >
+                              <input
+                                type="hidden"
+                                name="projectId"
+                                value={project.id}
+                              />
+                              <input
+                                type="hidden"
+                                name="commentId"
+                                value={comment.id}
+                              />
+                              <Input
+                                aria-label="Reply to comment"
+                                placeholder="Reply as studio"
+                                name="body"
+                                required
+                                minLength={2}
+                                maxLength={1200}
+                              />
+                              <Button size="sm">Reply</Button>
+                            </form>
                             <form action={resolveCommentAction}>
                               <input
                                 type="hidden"
@@ -484,6 +560,16 @@ export default async function ProjectPage({
                             {formatDateTime(approval.createdAt)} ·{" "}
                             {approval.clientEmail} · {approval.id}
                           </p>
+                          <Receipt
+                            studio={project.studio.name}
+                            title={project.title}
+                            number={version.versionNumber}
+                            record={approval}
+                            revision={approval.revision || ""}
+                            count={
+                              approval.spreadCount ?? version.spreads.length
+                            }
+                          />
                           {approval.message ? (
                             <p className="mt-2 text-zinc-600">
                               {approval.message}

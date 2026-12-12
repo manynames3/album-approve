@@ -67,7 +67,10 @@ describe("ProofAlbum demo store", () => {
       authorEmail: "maya@example.com",
       body: "Cover is ready.",
     });
+    const active = (await getProofByToken(DEMO_SHARE_TOKEN))!;
     const approval = await submitDecisionByToken({
+      reviewed: active.spreads.map((s) => s.id),
+      acceptedDigest: active.openDigest,
       token: DEMO_SHARE_TOKEN,
       clientName: "Maya Harper",
       clientEmail: "maya@example.com",

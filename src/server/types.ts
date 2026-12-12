@@ -77,6 +77,7 @@ export type AlbumVersion = {
 };
 
 export type Spread = {
+  previousSpreadId?: string;
   id: string;
   albumVersionId: string;
   storageKey: string;
@@ -101,9 +102,21 @@ export type ShareLink = {
   expiresAt?: string;
   createdAt: string;
   lastViewedAt?: string;
+  comparisonRevision?: string;
+  reminderAt?: string;
+  reminderClaimedAt?: string;
+  remindedAt?: string;
 };
 
+export type Reply = {
+  id: string;
+  authorName: string;
+  role: "studio" | "client";
+  body: string;
+  createdAt: string;
+};
 export type Comment = {
+  replies?: Reply[];
   id: string;
   spreadId: string;
   albumVersionId: string;
@@ -124,6 +137,8 @@ export type Approval = {
   decision: ApprovalDecision;
   message?: string;
   ipHash?: string;
+  acceptedNotes?: string[];
+  spreadCount?: number;
   revision?: string;
   linkId?: string;
   createdAt: string;
@@ -195,7 +210,20 @@ export type ProjectDetail = Project & {
   subscription?: Subscription;
 };
 
+export type Comparison = {
+  versionNumber: number;
+  removed: number[];
+  entries: {
+    id: string;
+    before?: string;
+    previousNumber?: number;
+    changed: boolean;
+  }[];
+};
 export type ProofSession = {
+  comparison?: Comparison;
+  linkId: string;
+  openDigest: string;
   studio: Studio;
   project: Project;
   client: Client;
@@ -203,14 +231,14 @@ export type ProofSession = {
   spreads: Array<Spread & { signedUrl: string; thumbnailUrl: string }>;
   comments: Comment[];
   revision: string;
-  receipt?: Pick<Approval, "id" | "createdAt" | "decision">;
+  receipt?: Pick<Approval, "id" | "createdAt" | "decision" | "acceptedNotes">;
 };
 
 export type GuestProof = Pick<
   ProofSession,
-  "version" | "revision" | "receipt"
+  "version" | "revision" | "receipt" | "comparison" | "linkId" | "openDigest"
 > & {
-  studio: Pick<Studio, "name">;
+  studio: Pick<Studio, "name" | "brandColor" | "logoUrl">;
   project: Pick<Project, "id" | "title">;
   comments: Omit<Comment, "authorEmail" | "albumVersionId">[];
   spreads: Pick<

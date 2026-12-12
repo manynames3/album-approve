@@ -741,6 +741,7 @@ export async function createAlbumVersion(userId: string, projectId: string) {
     )) {
       data.spreads.push({
         ...spread,
+        previousSpreadId: spread.id,
         id: createId("spread"),
         albumVersionId: version.id,
         createdAt: version.createdAt,
@@ -1065,6 +1066,8 @@ export async function createShareLink(
     albumVersionId: string;
     password?: string;
     expiresAt?: string;
+    compare?: boolean;
+    remind?: boolean;
   },
 ) {
   const data = await readData(userId);
@@ -1090,12 +1093,28 @@ export async function createShareLink(
     )
   )
     throw new Error("Share the latest revision.");
+  const previous = previousVersion(data, version);
+  const id = createId("share");
+  const remind =
+    input.remind &&
+    !version.approvedAt &&
+    userId !== DEMO_USER_ID &&
+    data.users.some((u) => u.id === userId && u.emailVerifiedAt);
   const token =
     userId === DEMO_USER_ID
       ? createShareToken()
-      : userId + "." + createShareToken();
+      : userId +
+        "." +
+        (remind
+          ? hmacDigest("follow-up:" + id).slice(0, 32)
+          : createShareToken());
   const link: ShareLink = {
-    id: createId("share"),
+    id,
+    comparisonRevision:
+      input.compare && previous ? revision(data, previous) : undefined,
+    reminderAt: remind
+      ? new Date(Date.now() + 72 * 3600000).toISOString()
+      : undefined,
     projectId: project.id,
     albumVersionId: version.id,
     tokenHash: hashShareToken(token),
@@ -1131,6 +1150,64 @@ export async function recordEmailEvent(input: {
     ...input,
   });
   await writeData(data);
+}
+
+function previousVersion(data: ProofAlbumData, v: AlbumVersion) {
+  return data.albumVersions.find(
+    (item) =>
+      item.projectId === v.projectId &&
+      item.versionNumber === v.versionNumber - 1,
+  );
+}
+
+function openNotes(data: ProofAlbumData, id: string) {
+  const notes = data.comments.filter(
+    (c) => c.albumVersionId === id && !c.resolvedAt,
+  );
+  return {
+    ids: notes.map((c) => c.id),
+    digest: notes.length
+      ? hmacDigest(
+          JSON.stringify(notes.map((c) => [c.id, c.replies?.map((r) => r.id)])),
+        )
+      : "",
+  };
+}
+
+function comparison(data: ProofAlbumData, v: AlbumVersion, link: ShareLink) {
+  const prior = previousVersion(data, v);
+  // Never expose later edits to the earlier draft under an existing grant.
+  if (
+    !prior ||
+    !link.comparisonRevision ||
+    link.comparisonRevision !== revision(data, prior)
+  )
+    return;
+  const before = versionSpreads(data, prior.id);
+  const matched = new Set<string>();
+  const entries = versionSpreads(data, v.id).map((s) => {
+    const i = before.findIndex(
+      (p) =>
+        !matched.has(p.id) &&
+        (s.previousSpreadId
+          ? p.id === s.previousSpreadId
+          : p.storageKey === s.storageKey),
+    );
+    const p = before[i];
+    if (!p) return { id: s.id, changed: true };
+    matched.add(p.id);
+    return {
+      id: s.id,
+      before: p.signedUrl,
+      previousNumber: i + 1,
+      changed: s.storageKey !== p.storageKey,
+    };
+  });
+  return {
+    versionNumber: prior.versionNumber,
+    entries,
+    removed: before.flatMap((s, i) => (matched.has(s.id) ? [] : [i + 1])),
+  };
 }
 
 export async function getProofByToken(
@@ -1172,6 +1249,9 @@ export async function getProofByToken(
 
   return {
     studio: projectStudio(data, project),
+    linkId: shareLink.id,
+    openDigest: openNotes(data, version.id).digest,
+    comparison: comparison(data, version, shareLink),
     project,
     client: projectClient(data, project),
     version,
@@ -1181,12 +1261,18 @@ export async function getProofByToken(
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     revision: revision(data, version),
     receipt: saved
-      ? { id: saved.id, createdAt: saved.createdAt, decision: saved.decision }
+      ? {
+          id: saved.id,
+          createdAt: saved.createdAt,
+          decision: saved.decision,
+          acceptedNotes: saved.acceptedNotes,
+        }
       : undefined,
   };
 }
 
 export async function addCommentByToken(input: {
+  parentId?: string;
   token: string;
   password?: string;
   accessGranted?: boolean;
@@ -1248,7 +1334,22 @@ export async function addCommentByToken(input: {
     createdAt: nowIso(),
   };
 
-  data.comments.push(comment);
+  if (input.parentId) {
+    const parent = data.comments.find(
+      (c) =>
+        c.id === input.parentId &&
+        c.spreadId === spread.id &&
+        c.albumVersionId === current.id,
+    );
+    if (!parent || parent.resolvedAt) throw new SaveConflict();
+    (parent.replies ??= []).push({
+      id: comment.id,
+      authorName: comment.authorName,
+      body: comment.body,
+      createdAt: comment.createdAt,
+      role: "client",
+    });
+  } else data.comments.push(comment);
   data.emailEvents.push({
     id: createId("email"),
     studioId: studio.id,
@@ -1289,6 +1390,8 @@ async function notifyOwner(
 }
 
 export async function submitDecisionByToken(input: {
+  reviewed?: string[];
+  acceptedDigest?: string;
   token: string;
   password?: string;
   accessGranted?: boolean;
@@ -1338,7 +1441,19 @@ export async function submitDecisionByToken(input: {
     throw new Error("Confirm approval first.");
   if (input.decision === "changes_requested" && !input.message?.trim())
     throw new Error("Enter a change request.");
+  const notes = openNotes(data, version.id);
+  if (
+    input.decision === "approved" &&
+    (spreads.some((s) => !input.reviewed?.includes(s.id)) ||
+      notes.digest !== (input.acceptedDigest || ""))
+  )
+    throw new SaveConflict();
+  if (input.decision === "approved")
+    for (const c of data.comments)
+      if (notes.ids.includes(c.id)) c.resolvedAt = nowIso();
   const approval: Approval = {
+    spreadCount: spreads.length,
+    acceptedNotes: input.decision === "approved" ? notes.ids : undefined,
     revision: current,
     linkId: shareLink.id,
     id: createId("approval"),
@@ -1381,6 +1496,38 @@ export async function submitDecisionByToken(input: {
       : "Album changes requested",
   );
   return approval;
+}
+
+export async function replyAsStudio(
+  userId: string,
+  projectId: string,
+  commentId: string,
+  body: string,
+) {
+  const data = await readData(userId);
+  const project = assertProjectAccess(data, userId, projectId);
+  const comment = data.comments.find((c) => c.id === commentId);
+  const version = data.albumVersions.find(
+    (v) => v.projectId === project.id && v.id === comment?.albumVersionId,
+  );
+  if (
+    !comment ||
+    !version ||
+    comment.resolvedAt ||
+    project.status !== "active" ||
+    body.trim().length < 2 ||
+    body.length > 1200
+  )
+    throw new SaveConflict();
+  assertEditable(version);
+  (comment.replies ??= []).push({
+    id: createId("reply"),
+    authorName: projectStudio(data, project).name,
+    role: "studio",
+    body: body.trim(),
+    createdAt: nowIso(),
+  });
+  await writeData(data);
 }
 
 export async function resolveComment(

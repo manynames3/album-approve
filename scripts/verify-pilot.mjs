@@ -98,16 +98,42 @@ try {
     authorEmail: client.clientEmail,
     body: "Keep the wider crop.",
   });
+  assert(await button(guest, "Approve album").isDisabled());
+  await button(guest, "Next spread").click();
+  await guest.reload();
+  await button(guest, "Previous spread").click();
+  await button(guest, "Resume draft").click();
+  assert.equal(await field(guest, "body").inputValue(), "Keep the wider crop.");
   await button(guest, "Save comment").click();
   await guest.waitForURL(/saved=comment/);
   await guest.getByText("Keep the wider crop.", { exact: true }).waitFor();
+  await owner.goto(project);
+  await owner.getByLabel("Reply to comment").fill("Will keep that crop.");
+  await button(owner, "Reply").click();
+  await owner.getByText("Will keep that crop.", { exact: true }).waitFor();
+  await guest.reload();
+  await guest.getByText("Will keep that crop.", { exact: true }).waitFor();
+  await button(guest, "Reply").click();
+  await field(guest, "body").fill("Thanks for confirming.");
+  await button(guest, "Send reply").click();
+  await guest.getByText("Thanks for confirming.", { exact: true }).waitFor();
+  await button(guest, "Mark reviewed").click();
+  await guest.getByText("1 of 2 reviewed").waitFor();
+  await button(guest, "Mark reviewed").click();
+  await guest.getByText("All spreads reviewed").waitFor();
+  await guest.reload();
   await button(guest, "Approve album").click();
   await guest.getByRole("dialog").waitFor();
   await fill(guest.getByRole("dialog"), client);
+  await guest.locator("[name=acceptedDigest]").check();
   await guest.locator('input[name="confirmed"]').check();
   await button(guest, "Confirm approval").click();
   await guest.waitForURL(/receipt=approval_/);
   await guest.getByText(/Your approval was recorded/).waitFor();
+  assert.match(
+    await guest.getByText("Download receipt").getAttribute("download"),
+    /^approval-v1-/,
+  );
   await guest.reload();
   await guest.getByText(/approved and locked/).waitFor();
   console.log(
@@ -131,6 +157,16 @@ try {
   assert.equal(await returning.locator("figure img").count(), 2);
   await guest.reload();
   await guest.getByText(/approved and locked/).waitFor();
+  await returning.locator("[name=compare]").check();
+  await button(returning, "Create proof link").click();
+  await returning.waitForURL(/shareToken=/);
+  const compare = await page(1440);
+  await compare.goto(
+    base + "/proof/" + new URL(returning.url()).searchParams.get("shareToken"),
+  );
+  await compare.getByRole("button", { name: /Compare with v1/ }).click();
+  await compare.getByText("No file or order changes.").waitFor();
+  assert(await button(compare, "Approve album").isDisabled());
   await returning.getByRole("tab", { name: /v1/i }).click();
   await button(returning, "Revoke link").click();
   await returning.waitForURL(/revoked=1/);

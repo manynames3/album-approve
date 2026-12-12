@@ -1,7 +1,8 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "album-approve-pilot",
-  "main": ".open-next/worker.js",
+  "main": "pilot-worker.mjs",
+  "triggers": { "crons": ["15 * * * *"] },
   "compatibility_date": "2026-05-11",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {

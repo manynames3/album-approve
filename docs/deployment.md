@@ -78,3 +78,9 @@ node scripts/studio-backup.mjs restore /secure/unique-snapshot /secure/new-rehea
 ```
 
 Use new paths each time. If files change during export, retry in a fresh folder. An incomplete snapshot lacks an authenticated manifest. Restore verifies image hashes, removes share links and recovery codes, and invalidates sessions. The restored folder contains sensitive plaintext. Keep it isolated from production and payment providers. This is a per-studio rehearsal, not scheduled disaster recovery. Before accepting real files, define retention and deletion, schedule independent backups and rehearse returning a restored workspace to a separate Worker.
+
+### Review reminders (pilot only)
+
+Build OpenNext first. The pilot entry point wraps the generated Worker and runs an hourly check at :15 UTC. With no Resend key or sender, the handler returns before reading any studio. With email enabled and a verified owner, studios can opt into one follow-up per new proof after 72 hours. The latest outstanding link is eligible; a comment since sharing, a decision, expiry, revocation or archive stops it. A conditional R2 claim prevents automatic repeats, including if delivery is uncertain. Check provider status manually for unconfirmed attempts. The beta scans studio records; move to a due queue before scaling.
+
+Client progress is a signed 14-day browser cookie for this link and revision, not proof of identity or viewing time. Draft text is session storage, not a cloud backup. A comparison grant is bound to the immediately prior version's files and order; no earlier notes or removed images are shared. Receipts identify the revision and decision, not a verified signature.

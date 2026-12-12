@@ -189,6 +189,15 @@ try {
     assert(token, "The studio did not create a proof link");
     const proofUrl = `${base}/proof/${encodeURIComponent(token)}`;
     await page.goto(proofUrl);
+    const count = await page
+      .getByRole("button", { name: /^View spread / })
+      .count();
+    for (let i = 1; i <= count; i++) {
+      await page
+        .getByRole("button", { name: "Mark reviewed", exact: true })
+        .click();
+      await page.getByText(i + " of " + count + " reviewed").waitFor();
+    }
     await page.getByRole("button", { name: /^View spread 2(?:\b|:)/ }).click();
     await position(
       page,
