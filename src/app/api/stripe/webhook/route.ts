@@ -1,6 +1,6 @@
 import type Stripe from "stripe";
 import { getStripeClient } from "@/server/billing";
-import { priceEnvForPlan } from "@/server/billing";
+import { matchesStarter } from "@/server/billing";
 import { setSubscriptionPlanForStudio } from "@/server/store";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +27,8 @@ export async function POST(request: Request) {
     return new Response("Invalid Stripe signature", { status: 400 });
   }
 
+  if (event.livemode !== (process.env.STRIPE_MODE === "live"))
+    return new Response("Wrong billing mode", { status: 400 });
   let id: string | undefined;
   if (
     event.type === "checkout.session.completed" ||
@@ -50,20 +52,27 @@ export async function POST(request: Request) {
     const sub = await stripe.subscriptions.retrieve(id);
     const studioId = sub.metadata.studioId;
     const item = sub.items.data[0];
-    const plan = (["starter", "pro", "studio"] as const).find(
-      (p) => priceEnvForPlan(p) === item?.price.id,
-    );
-    if (studioId && plan) {
+    if (
+      sub.metadata.checkoutNonce &&
+      studioId &&
+      /^studio_[a-f0-9]{32}$/.test(studioId) &&
+      item
+    ) {
+      const valid =
+        sub.items.data.length === 1 &&
+        item.quantity === 1 &&
+        matchesStarter(item.price);
       const status =
-        sub.status === "active" ||
-        sub.status === "trialing" ||
-        sub.status === "canceled"
-          ? sub.status
-          : "past_due";
+        sub.status === "canceled" || sub.status === "incomplete_expired"
+          ? "canceled"
+          : valid && sub.status === "active"
+            ? "active"
+            : "past_due";
       await setSubscriptionPlanForStudio({
         studioId,
+        checkoutNonce: sub.metadata.checkoutNonce,
         status,
-        plan: status === "active" || status === "trialing" ? plan : "free",
+        plan: status === "active" ? "starter" : "free",
         stripeCustomerId:
           typeof sub.customer === "string" ? sub.customer : sub.customer.id,
         stripeSubscriptionId: id,

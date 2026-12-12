@@ -18,6 +18,32 @@ function getResendClient() {
   return resendClient;
 }
 
+export function emailEnabled() {
+  return Boolean(
+    process.env.PROOFALBUM_STORAGE === "r2" &&
+    process.env.RESEND_API_KEY &&
+    process.env.EMAIL_FROM &&
+    process.env.APP_URL?.startsWith("https://"),
+  );
+}
+
+export async function deliver(to: string, subject: string, content: string) {
+  if (!emailEnabled()) return false;
+  try {
+    const result = await getResendClient()!.emails.send({
+      from: process.env.EMAIL_FROM!,
+      to,
+      subject,
+      html: renderEmailShell({ subject, content }),
+    });
+    if (!result.error && result.data?.id) return true;
+  } catch {
+    /* Do not log email addresses, recovery codes or proof URLs. */
+  }
+  console.warn("Transactional email was not accepted");
+  return false;
+}
+
 export async function sendEmailOrLog(input: {
   studioId: string;
   projectId?: string;
@@ -26,25 +52,7 @@ export async function sendEmailOrLog(input: {
   html: string;
   type: EmailEventType;
 }) {
-  const resend = getResendClient();
-  const from = process.env.EMAIL_FROM || "Album Approve <proofs@example.com>";
-  const html = renderEmailShell({
-    subject: input.subject,
-    content: input.html,
-  });
-
-  if (!resend || !process.env.EMAIL_FROM) return false;
-  try {
-    const result = await resend.emails.send({
-      from,
-      to: input.to,
-      subject: input.subject,
-      html,
-    });
-    if (result.error || !result.data?.id) return false;
-  } catch {
-    return false;
-  }
+  if (!(await deliver(input.to, input.subject, input.html))) return false;
   await recordEmailEvent({
     studioId: input.studioId,
     projectId: input.projectId,
@@ -76,7 +84,7 @@ function renderEmailShell(input: { subject: string; content: string }) {
             </tr>
             <tr>
               <td style="padding:16px 24px;border-top:1px solid #e4e4e7;color:#71717a;font-size:12px;">
-                You are receiving this because a studio shared an album proof with this address.
+                Album Approve · Keep private links and account codes confidential.
               </td>
             </tr>
           </table>

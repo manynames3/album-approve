@@ -22,16 +22,20 @@ export default function PricingPage() {
           <h1
             className={`${instrumentSerif.className} mt-4 text-[36px] font-normal leading-[1.1] sm:text-[48px]`}
           >
-            Simple plans for album proofing.
+            Choose by active album count.
           </h1>
           <p className="mt-5 text-base leading-7 text-zinc-500">
-            Choose by album volume. Preview the workflow before deciding.
+            The private beta includes one active album at no charge. Clients
+            never need a studio account.
           </p>
         </div>
         <section aria-label="Pricing" className="mt-12">
           <PricingPlans />
         </section>
         <div className="mx-auto mt-8 max-w-xl text-center text-sm leading-6">
+          <Button asChild className="mr-4 bg-teal-800">
+            <Link href="/sign-up">Use a studio invitation</Link>
+          </Button>
           <Link
             href="/proof/demo-proof-token"
             className="inline-flex items-center gap-2 font-medium text-teal-700 hover:text-teal-800"

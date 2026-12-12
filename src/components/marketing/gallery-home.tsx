@@ -44,12 +44,8 @@ export default function GalleryHome() {
           <Link href="/sign-in" className={styles.login}>
             Log in
           </Link>
-          <Link
-            href="/proof/demo-proof-token"
-            prefetch={false}
-            className={styles.primary}
-          >
-            View demo proof <ArrowRight size={16} aria-hidden />
+          <Link href="/sign-up" prefetch={false} className={styles.primary}>
+            Use invite <ArrowRight size={16} aria-hidden />
           </Link>
         </div>
       </header>
@@ -58,22 +54,28 @@ export default function GalleryHome() {
           <div className={styles.heroCopy}>
             <p className={styles.audience}>Album proofing for photographers</p>
             <h1 className={display.className}>
-              Get your album approved before it goes to print.
+              Print the album your client approved.
             </h1>
             <p className={styles.heroLead}>
-              Share one link. See feedback on each spread. Keep a record of the
-              exact version your client approved.
+              Share one link. Clients pin changes to each spread. Approval locks
+              that version and records the date.
             </p>
-            <Link
-              href="/proof/demo-proof-token"
-              prefetch={false}
-              className={styles.textLink}
-            >
-              Open sample album <ArrowRight size={18} aria-hidden />
-            </Link>{" "}
-            <Link prefetch={false} className={styles.textLink} href="#workflow">
-              Watch 24-second demo
-            </Link>
+            <div className={styles.heroActions}>
+              <Link
+                href="/proof/demo-proof-token"
+                prefetch={false}
+                className={styles.primary}
+              >
+                Try the client proof <ArrowRight size={16} aria-hidden />
+              </Link>
+              <Link
+                prefetch={false}
+                className={styles.textLink}
+                href="#workflow"
+              >
+                Watch 24-second demo
+              </Link>
+            </div>
           </div>
           <div className={styles.albumShelf}>
             <div
@@ -113,8 +115,8 @@ export default function GalleryHome() {
           aria-label="About the sample workflow"
         >
           <p>
-            Keep designing in your own tools. Upload JPG or PNG spreads, share a
-            proof link, and keep each note with its spread.
+            “The photo on the left” is hard to find in an email thread. Send one
+            link so your client can point to the exact photo.
           </p>
           <p>
             Illustrative sequence. Fictional photographs and real app captures.
@@ -216,8 +218,8 @@ export default function GalleryHome() {
               Lock the version your client approves.
             </h2>
             <p>
-              After the note is resolved, the client confirms which album
-              version they approve. The decision is recorded with that version.
+              Approval locks the spreads in place. Need a last-minute change?
+              Start a new version without rewriting the original approval.
             </p>
           </div>
           <figure className={styles.uiCapture}>
@@ -261,8 +263,7 @@ export default function GalleryHome() {
               note, and confirming approval.
             </p>
           </div>
-          <details className={styles.videoDetails}>
-            <summary>Play the 24-second desktop walkthrough</summary>
+          <div className={styles.videoDetails}>
             <WorkflowPreview />
             <a
               href="/product/workflow-demo-desktop.mp4"
@@ -270,7 +271,7 @@ export default function GalleryHome() {
             >
               Open the video directly <ExternalLink size={16} aria-hidden />
             </a>
-          </details>
+          </div>
         </section>
         <section
           id="access"
@@ -278,16 +279,18 @@ export default function GalleryHome() {
           data-sc-act="flow"
         >
           <div className={styles.chapterHeading}>
-            <h2 className={display.className}>Find your studio&apos;s fit.</h2>
+            <h2 className={display.className}>
+              How many albums are in review?
+            </h2>
             <p>
-              Start with one active album. Compare planned monthly pricing as
-              your studio grows.
+              Invited studios can review one active album for free. Compare
+              planned monthly prices for larger workloads.
             </p>
           </div>
           <PricingPlans />
           <p className={styles.smallCopy}>
-            All plans open the free studio pilot.{" "}
-            <Link href="/pricing">View plan details</Link>.
+            Have a studio code? <Link href="/sign-up">Use your invitation</Link>
+            . <Link href="/pricing">View plan details</Link>.
           </p>
         </section>
         <section
@@ -295,17 +298,15 @@ export default function GalleryHome() {
           className={`${styles.chapter} ${styles.trust}`}
           data-sc-act="flow"
         >
-          <h2 className={display.className}>Know what you are sharing.</h2>
+          <h2 className={display.className}>Who can see your album?</h2>
           <div className={styles.trustCopy}>
             <p>
-              Uploaded spreads use signed asset routes. Guest proof links
-              support optional passwords. The sample photographs and this
-              gallery are public.
+              Anyone with the link can open a proof unless you add a password.
+              Set an expiration date or revoke the link when the review ends.
             </p>
             <p>
-              <strong>The public sample is temporary.</strong> Use fictional
-              files during the pilot. Keep your originals and a separate record
-              of each decision.
+              The sample album is public. Use fictional files during the private
+              beta and keep your original exports.
             </p>
           </div>
           <div className={styles.faq}>
@@ -335,7 +336,9 @@ export default function GalleryHome() {
           </div>
         </section>
         <section className={styles.close} data-sc-act="flow">
-          <h2 className={display.className}>Give the album its next step.</h2>
+          <h2 className={display.className}>
+            Review an album as your client would.
+          </h2>
           <Link
             href="/proof/demo-proof-token"
             prefetch={false}
@@ -343,7 +346,12 @@ export default function GalleryHome() {
           >
             View demo proof <ArrowRight size={16} aria-hidden />
           </Link>
-          <p>No client account required to explore the sample proof.</p>
+          <p>
+            No login needed. Already invited?{" "}
+            <Link className={styles.textLink} href="/sign-up">
+              Set up your studio
+            </Link>
+          </p>
         </section>
       </main>
       <footer className={styles.footer}>

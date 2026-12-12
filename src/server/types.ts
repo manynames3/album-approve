@@ -22,6 +22,8 @@ export type SubscriptionStatus =
 export type EmailEventType = "share_link" | "new_comment" | "approval";
 
 export type User = {
+  emailVerifiedAt?: string;
+  sessionVersion?: number;
   id: string;
   email: string;
   name: string;
@@ -128,6 +130,7 @@ export type Approval = {
 };
 
 export type Subscription = {
+  pendingCheckout?: { nonce: string; sessionId?: string };
   id: string;
   studioId: string;
   stripeCustomerId?: string;
@@ -150,6 +153,12 @@ export type EmailEvent = {
 
 export type ProofAlbumData = {
   credential?: string;
+  recoveryDigest?: string;
+  emailChallenge?: {
+    purpose: "verify" | "reset";
+    digest: string;
+    expires: number;
+  };
   users: User[];
   studios: Studio[];
   studioMembers: StudioMember[];

@@ -43,12 +43,24 @@ export default async function DashboardPage() {
     return null;
   }
 
-  const { studio, projects, subscription, metrics, emailEvents } =
+  const { studio, projects, subscription, metrics, emailEvents, hasRecovery } =
     await getDashboardData(user.id);
   const limit = PLAN_LIMITS[subscription?.plan || "free"].activeProjects;
 
   return (
     <div className="space-y-7">
+      {!hasRecovery && user.id !== "user_demo" && (
+        <p className="text-sm leading-6 text-zinc-700">
+          Protect your studio if you forget your password.{" "}
+          <Link
+            prefetch={false}
+            href="/dashboard/settings"
+            className="font-medium text-teal-800 underline"
+          >
+            Set up recovery
+          </Link>
+        </p>
+      )}
       <section className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white shadow-[0_1px_2px_rgba(24,24,27,0.04)]">
         <div className="grid gap-6 p-5 lg:grid-cols-[1fr_320px] lg:p-6">
           <div>
@@ -134,7 +146,7 @@ export default async function DashboardPage() {
                 </CardDescription>
               </div>
               <Button asChild variant="outline" className="gap-2">
-                <Link href="/dashboard/settings">
+                <Link prefetch={false} href="/dashboard/settings">
                   Studio settings
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
@@ -168,6 +180,7 @@ export default async function DashboardPage() {
                   <TableRow key={project.id}>
                     <TableCell>
                       <Link
+                        prefetch={false}
                         href={`/dashboard/projects/${project.id}`}
                         className="font-medium text-zinc-950 hover:text-teal-700"
                       >

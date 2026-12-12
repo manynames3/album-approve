@@ -186,14 +186,17 @@ export async function createShareLinkAction(formData: FormData) {
   const detail = await getProjectDetail(userId, input.projectId);
   const proofUrl = absoluteUrl(`/proof/${token}`);
 
-  const delivered = await sendEmailOrLog({
-    studioId: detail.studio.id,
-    projectId: detail.id,
-    to: detail.client.email,
-    subject: `${detail.studio.name}: ${detail.title} is ready to review`,
-    type: "share_link",
-    html: `<p>Your album proof is ready.</p><p><a href="${proofUrl}">Open proof</a></p>`,
-  });
+  const owner = await getCurrentUser();
+  const delivered =
+    owner?.emailVerifiedAt &&
+    (await sendEmailOrLog({
+      studioId: detail.studio.id,
+      projectId: detail.id,
+      to: detail.client.email,
+      subject: `${detail.studio.name}: ${detail.title} is ready to review`,
+      type: "share_link",
+      html: `<p>Your album proof is ready.</p><p><a href="${proofUrl}">Open proof</a></p>`,
+    }));
 
   revalidatePath(`/dashboard/projects/${input.projectId}`);
   redirect(

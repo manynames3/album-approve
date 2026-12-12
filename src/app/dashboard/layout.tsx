@@ -68,7 +68,7 @@ export default async function DashboardLayout({
                   variant="ghost"
                   className="h-10 justify-start gap-3 px-3 text-zinc-700 hover:bg-white hover:text-zinc-950 hover:shadow-[0_1px_1px_rgba(24,24,27,0.04)]"
                 >
-                  <Link href={item.href}>
+                  <Link prefetch={false} href={item.href}>
                     <Icon className="size-4" aria-hidden="true" />
                     {item.label}
                   </Link>
@@ -102,7 +102,11 @@ export default async function DashboardLayout({
       </aside>
       <div className="lg:pl-72">
         <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b border-zinc-200/80 bg-[#fbfaf6]/95 px-4 backdrop-blur lg:hidden">
-          <Link href="/dashboard" className="flex items-center gap-2">
+          <Link
+            prefetch={false}
+            href="/dashboard"
+            className="flex items-center gap-2"
+          >
             <BrandWordmark className="text-[0.94rem] tracking-[0.24em]" />
           </Link>
           <form action={signOutAction}>
@@ -116,7 +120,7 @@ export default async function DashboardLayout({
           className="flex justify-around p-3 text-sm border-b lg:hidden"
         >
           {navItems.map((item) => (
-            <Link href={item.href} key={item.href}>
+            <Link prefetch={false} href={item.href} key={item.href}>
               {item.label}
             </Link>
           ))}

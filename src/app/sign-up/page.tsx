@@ -85,8 +85,8 @@ export default async function SignUpPage({
                 maxLength={128}
               />
               <p className="text-xs text-zinc-600">
-                Use at least 12 characters. Save this password securely. Email
-                recovery is unavailable during the pilot.
+                Use at least 12 characters. After signing up, generate a
+                recovery code in Studio settings.
               </p>
             </div>
             {error && (

@@ -18,9 +18,9 @@ import { Label } from "@/components/ui/label";
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; reset?: string }>;
 }) {
-  const { error } = await searchParams;
+  const { error, reset } = await searchParams;
   return (
     <main className="grid min-h-screen bg-zinc-100 px-4 py-8 lg:grid-cols-[1fr_460px] lg:px-8">
       <section className="hidden min-h-[calc(100vh-4rem)] flex-col justify-between rounded-xl border bg-zinc-950 p-8 text-white lg:flex">
@@ -74,6 +74,12 @@ export default async function SignInPage({
                 between visits.
               </p>
             )}
+            {reset === "done" && (
+              <p role="status" className="mb-4 text-sm text-teal-800">
+                Password changed. Sign in and generate a new recovery code in
+                Settings.
+              </p>
+            )}
             <form action={signInAction} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
@@ -106,6 +112,12 @@ export default async function SignInPage({
               )}
               <Button className="w-full">Continue</Button>
             </form>
+            <Link
+              href="/recover"
+              className="mt-4 inline-block text-sm text-teal-800 underline"
+            >
+              Forgot password?
+            </Link>
             <p className="mt-4 text-sm text-zinc-600">
               New studio?{" "}
               <Link href="/sign-up" className="font-medium text-teal-700">

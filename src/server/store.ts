@@ -234,7 +234,7 @@ export async function readData(owner = DEMO_USER_ID): Promise<ProofAlbumData> {
   return seeded;
 }
 
-function accountId(email: string) {
+export function accountId(email: string) {
   return (
     "user_" + hmacDigest("account:" + email.trim().toLowerCase()).slice(0, 32)
   );
@@ -297,7 +297,9 @@ export async function authenticateStudio(email: string, password: string) {
     hashPassword(password);
     return null;
   }
-  return verifyPassword(password, data.credential) ? id : null;
+  return verifyPassword(password, data.credential)
+    ? { id, version: data.users[0].sessionVersion ?? 0 }
+    : null;
 }
 
 function proofOwner(token: string) {
@@ -560,6 +562,7 @@ export async function getDashboardData(userId: string) {
   return {
     studio,
     projects,
+    hasRecovery: Boolean(data.recoveryDigest || data.users[0].emailVerifiedAt),
     subscription,
     emailEvents: data.emailEvents
       .filter((event) => event.studioId === studioId)
@@ -1257,7 +1260,32 @@ export async function addCommentByToken(input: {
   });
 
   await writeData(data);
+  await notifyOwner(owner, project.id, "New album comment");
   return comment;
+}
+
+async function notifyOwner(
+  owner: User | undefined,
+  projectId: string,
+  subject: string,
+) {
+  if (!owner?.emailVerifiedAt) return;
+  try {
+    const { deliver } = await import("./email");
+    await deliver(
+      owner.email,
+      subject,
+      "<p>" +
+        subject +
+        '.</p><p><a href="' +
+        process.env.APP_URL +
+        "/dashboard/projects/" +
+        projectId +
+        '">Review in your studio</a></p>',
+    );
+  } catch {
+    console.warn("Studio notification failed");
+  }
 }
 
 export async function submitDecisionByToken(input: {
@@ -1345,6 +1373,13 @@ export async function submitDecisionByToken(input: {
   });
 
   await writeData(data);
+  await notifyOwner(
+    owner,
+    project.id,
+    input.decision === "approved"
+      ? "Album approved"
+      : "Album changes requested",
+  );
   return approval;
 }
 
@@ -1423,6 +1458,7 @@ export async function exportProjectCommentsCsv(
 }
 
 export async function setSubscriptionPlanForStudio(input: {
+  checkoutNonce?: string;
   studioId: string;
   plan: SubscriptionPlan;
   stripeCustomerId?: string;
@@ -1442,6 +1478,24 @@ export async function setSubscriptionPlanForStudio(input: {
       (subscription.status !== "canceled" || input.status === "canceled")
     )
       return;
+    if (
+      subscription.stripeSubscriptionId === input.stripeSubscriptionId &&
+      subscription.stripeCustomerId &&
+      input.stripeCustomerId !== subscription.stripeCustomerId
+    )
+      throw new Error("Billing customer mismatch");
+    if (
+      subscription.stripeSubscriptionId === input.stripeSubscriptionId &&
+      subscription.status === "canceled"
+    )
+      return;
+    if (
+      input.checkoutNonce &&
+      input.stripeSubscriptionId !== subscription.stripeSubscriptionId &&
+      subscription.pendingCheckout?.nonce !== input.checkoutNonce
+    )
+      return;
+    delete subscription.pendingCheckout;
     subscription.plan = input.plan;
     subscription.status = input.status || "active";
     subscription.stripeCustomerId =

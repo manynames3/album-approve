@@ -1,7 +1,5 @@
-import Link from "next/link";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PLAN_LIMITS } from "@/server/billing";
 
@@ -17,7 +15,7 @@ export function PricingPlans() {
           <Card
             key={plan}
             className={
-              plan === "starter"
+              plan === "free"
                 ? "gap-0 rounded-lg border-teal-700/35 py-7 shadow-[0_4px_24px_rgba(24,24,27,0.04)]"
                 : "gap-0 rounded-lg border-zinc-200 py-7 shadow-none"
             }
@@ -27,12 +25,12 @@ export function PricingPlans() {
                 <CardTitle className="text-base tracking-normal">
                   {config.label}
                 </CardTitle>
-                {plan === "starter" ? (
+                {plan === "free" ? (
                   <Badge
                     variant="outline"
                     className="rounded-md border-teal-200 bg-teal-50 text-[11px] text-teal-800"
                   >
-                    Regular proofs
+                    By invitation
                   </Badge>
                 ) : null}
               </div>
@@ -46,7 +44,7 @@ export function PricingPlans() {
               </p>
             </CardHeader>
             <CardContent className="mt-7 flex flex-1 flex-col px-6">
-              <ul className="mb-8 flex-1 space-y-4 text-sm text-zinc-600">
+              <ul className="flex-1 space-y-4 text-sm text-zinc-600">
                 {[
                   config.activeProjects === "unlimited"
                     ? "Unlimited active albums"
@@ -54,10 +52,8 @@ export function PricingPlans() {
                   config.storageGb === "unlimited"
                     ? "Unlimited private storage"
                     : `${config.storageGb} GB private storage`,
-                  config.revisionHistory ? "Revision history" : "Basic review",
-                  config.customBranding
-                    ? "Custom branding"
-                    : "Album Approve branding",
+                  "Pinned feedback",
+                  "Versioned approvals",
                 ].map((feature) => (
                   <li key={feature} className="flex items-start gap-2.5">
                     <CheckCircle2
@@ -68,23 +64,6 @@ export function PricingPlans() {
                   </li>
                 ))}
               </ul>
-              <Button
-                asChild
-                variant={plan === "starter" ? "default" : "outline"}
-                className={
-                  plan === "starter"
-                    ? "mt-auto h-10 w-full gap-2 bg-teal-700 shadow-none hover:bg-teal-800"
-                    : "mt-auto h-10 w-full gap-2 border-zinc-300 bg-white shadow-none"
-                }
-              >
-                <Link
-                  href="/sign-up"
-                  aria-label={`${config.label}: try studio preview`}
-                >
-                  Try studio preview{" "}
-                  <ArrowRight className="size-4" aria-hidden />
-                </Link>
-              </Button>
             </CardContent>
           </Card>
         );

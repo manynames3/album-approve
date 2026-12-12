@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { CreditCard, Sparkles } from "lucide-react";
 import { StatusBadge } from "@/components/app/status-badge";
 import { Button } from "@/components/ui/button";
@@ -27,21 +28,22 @@ export default async function BillingPage({
   const params = await searchParams;
   const { subscription } = await getDashboardData(user.id);
   const checkoutMessage =
-    params.checkout === "success"
-      ? "Check your current plan below for confirmation."
-      : params.checkout === "cancelled"
-        ? "Checkout was cancelled. Your plan was not changed."
-        : params.checkout
-          ? "Plan unchanged. Contact the studio administrator for billing access."
-          : "";
+    params.checkout === "pending"
+      ? "A checkout is already in progress. Refresh to check your plan before retrying."
+      : params.checkout === "success"
+        ? "Check your current plan below for confirmation."
+        : params.checkout === "cancelled"
+          ? "Checkout was cancelled. Your plan was not changed."
+          : params.checkout
+            ? "Plan unchanged. Contact the studio administrator for billing access."
+            : "";
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">Billing</h1>
         <p className="mt-2 max-w-2xl text-sm text-zinc-600">
-          Manage plan access for active album projects, private storage,
-          revision history, and studio branding.
+          Review your active album and storage limits.
         </p>
       </div>
 
@@ -66,6 +68,19 @@ export default async function BillingPage({
           <p className="text-sm capitalize text-zinc-700">
             {subscription?.plan || "free"} plan
           </p>
+          {billingEnabled("starter") && !user.emailVerifiedAt && (
+            <Link
+              className="underline text-sm text-teal-800"
+              href="/dashboard/settings"
+            >
+              Verify your email before checkout
+            </Link>
+          )}
+          {user.emailVerifiedAt && subscription?.stripeCustomerId && (
+            <form method="post" action="/api/billing/portal">
+              <Button variant="outline">Manage subscription</Button>
+            </form>
+          )}
         </CardContent>
       </Card>
 
@@ -91,21 +106,13 @@ export default async function BillingPage({
                     ? "Unlimited storage"
                     : `${config.storageGb} GB storage`}
                 </li>
-                <li>
-                  {config.revisionHistory
-                    ? "Revision history"
-                    : "Basic comments"}
-                </li>
-                <li>
-                  {config.customBranding
-                    ? "Custom branding"
-                    : "Album Approve branding"}
-                </li>
+                <li>Versioned approvals</li>
               </ul>
               <form action="/api/billing/checkout" method="post">
                 <input type="hidden" name="plan" value={plan} />
                 <Button
                   disabled={
+                    !user.emailVerifiedAt ||
                     !billingEnabled(plan as keyof typeof PLAN_LIMITS) ||
                     !!(
                       subscription?.stripeSubscriptionId &&

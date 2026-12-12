@@ -50,6 +50,7 @@ let stripeClient: Stripe | null = null;
 
 export function getStripeClient() {
   const secretKey = process.env.STRIPE_SECRET_KEY;
+  if (!billingConfigured()) return null;
 
   if (!secretKey) {
     return null;
@@ -71,12 +72,23 @@ export function priceEnvForPlan(plan: SubscriptionPlan) {
   }[plan];
 }
 
-export function billingEnabled(plan: SubscriptionPlan) {
-  return !!(
+// Explicit mode prevents a live key from silently enabling a test environment.
+export function billingConfigured() {
+  const mode = process.env.STRIPE_MODE;
+  return (
     process.env.PROOFALBUM_STORAGE === "r2" &&
-    process.env.STRIPE_SECRET_KEY &&
-    process.env.STRIPE_WEBHOOK_SECRET &&
-    priceEnvForPlan(plan)
+    (mode === "test" || mode === "live") &&
+    !!process.env.STRIPE_SECRET_KEY?.startsWith("sk_" + mode + "_") &&
+    !!process.env.STRIPE_WEBHOOK_SECRET?.startsWith("whsec_") &&
+    !!process.env.APP_URL?.startsWith("https://")
+  );
+}
+
+export function billingEnabled(plan: SubscriptionPlan) {
+  return (
+    billingConfigured() &&
+    plan === "starter" &&
+    !!priceEnvForPlan(plan)?.startsWith("price_")
   );
 }
 
@@ -85,25 +97,56 @@ export async function createCheckoutSession(input: {
   studioId: string;
   customerEmail: string;
   baseUrl: string;
+  nonce: string;
 }) {
   const stripe = getStripeClient();
   const priceId = priceEnvForPlan(input.plan);
 
   if (!stripe || !priceId || !billingEnabled(input.plan)) return null;
 
-  const session = await stripe.checkout.sessions.create({
-    mode: "subscription",
-    customer_email: input.customerEmail,
-    subscription_data: { metadata: { studioId: input.studioId } },
-    client_reference_id: input.studioId,
-    line_items: [{ price: priceId, quantity: 1 }],
-    success_url: `${input.baseUrl}/dashboard/billing?checkout=success`,
-    cancel_url: `${input.baseUrl}/dashboard/billing?checkout=cancelled`,
-    metadata: {
-      studioId: input.studioId,
-      plan: input.plan,
+  const price = await stripe.prices.retrieve(priceId);
+  if (!matchesStarter(price)) return null;
+  const session = await stripe.checkout.sessions.create(
+    {
+      mode: "subscription",
+      customer_email: input.customerEmail,
+      subscription_data: {
+        metadata: { studioId: input.studioId, checkoutNonce: input.nonce },
+      },
+      client_reference_id: input.studioId,
+      line_items: [{ price: priceId, quantity: 1 }],
+      success_url: `${input.baseUrl}/dashboard/billing?checkout=success`,
+      cancel_url: `${input.baseUrl}/dashboard/billing?checkout=cancelled`,
+      metadata: {
+        studioId: input.studioId,
+        plan: input.plan,
+      },
     },
-  });
+    {
+      idempotencyKey: ["studio", input.studioId, priceId, input.nonce].join(
+        ":",
+      ),
+    },
+  );
 
-  return { mode: "stripe" as const, url: session.url || input.baseUrl };
+  return session.url
+    ? {
+        mode: "stripe" as const,
+        url: session.url,
+        id: session.id,
+        status: session.status,
+      }
+    : null;
+}
+
+export function matchesStarter(price: Stripe.Price) {
+  return (
+    price.id === priceEnvForPlan("starter") &&
+    price.active &&
+    price.currency === "usd" &&
+    price.unit_amount === 1200 &&
+    price.recurring?.interval === "month" &&
+    price.recurring.interval_count === 1 &&
+    price.livemode === (process.env.STRIPE_MODE === "live")
+  );
 }

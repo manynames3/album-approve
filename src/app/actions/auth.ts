@@ -6,6 +6,7 @@ import { setSession, clearSession } from "@/server/auth";
 import {
   authenticateStudio,
   registerStudio,
+  readData,
   DEMO_USER_ID,
 } from "@/server/store";
 import { SaveConflict, isCloud } from "@/server/workspace";
@@ -17,14 +18,15 @@ export async function signInAction(formData: FormData) {
   const input = authSchema.safeParse(Object.fromEntries(formData));
   if (!input.success) redirect("/sign-in?error=invalid");
   const { email, password } = input.data;
-  const userId =
+  const session =
     process.env.PROOFALBUM_LOCAL_DEMO === "1" &&
     !isCloud() &&
     email === "demo@proofalbum.test"
-      ? DEMO_USER_ID
+      ? { id: DEMO_USER_ID, version: 0 }
       : await authenticateStudio(email, password);
-  if (!userId) redirect("/sign-in?error=invalid");
-  await setSession(userId);
+  if (session?.id === DEMO_USER_ID) await readData();
+  if (!session) redirect("/sign-in?error=invalid");
+  await setSession(session.id, session.version);
   redirect("/dashboard");
 }
 

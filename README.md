@@ -151,7 +151,7 @@ Hosted memory mode stores application data and uploaded bytes in `globalThis` st
 
 ## Stripe And Email
 
-Checkout is disabled unless the R2 pilot has Stripe credentials, a webhook secret and a configured plan price. Keep these unset during evaluation. The studio can copy a proof link without email. The UI reports delivery acceptance only when Resend returns a message ID.
+The R2 pilot supports one-use recovery codes in Studio settings. Email resets and automated proof sharing require a verified studio address. Starter checkout requires an explicit Stripe mode, matching credentials, a webhook secret, and a USD 12 monthly price. See the [paid pilot checklist](docs/deployment.md#paid-pilot-checklist). Keep these unset during evaluation. The studio can copy a proof link without email. The UI reports delivery acceptance only when Resend returns a message ID.
 
 ## Deployment
 
@@ -183,5 +183,5 @@ More detail is in [docs/security.md](docs/security.md).
 - Move large uploads to direct-to-storage uploads instead of Server Action request bodies.
 - Replace PDF placeholder previews with rendered page images.
 - Add team members, studio roles, and richer usage gates.
-- Verify email ownership and recovery, rehearse restore, and test subscription lifecycle events before enabling payments.
+- Verify delivery and subscription events with real provider test accounts. Schedule independent encrypted backups and test a full service restore.
 - Add a production onboarding/request-access flow before charging real studios.

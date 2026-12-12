@@ -56,7 +56,25 @@ Use `BROWSER_CHANNEL=chrome` for installed Chrome. For WebKit restart Wrangler w
 
 ### Known boundaries
 
-- Studio sign-in uses a password and seven-day signed session. No verified email or self-service recovery. Proof names and emails are self-reported. Do not treat them as verified signatures.
+- Studio sign-in uses a password and seven-day signed session. Owners can generate a one-use recovery code in Settings with their password. Reset signs out existing sessions. Email recovery requires prior email verification. Proof names and emails are self-reported. Do not treat them as verified signatures.
 - Signed image URLs can last up to one hour after proof revocation. Protect logs from proof URLs, cookies and query strings. The pilot disables Worker observability by default. Enable redacted monitoring and alerts before broader use.
 - Version copies share original files. Unreferenced files are removed after deletion or replacement. An interrupted upload or failed cleanup may leave orphaned files. Archive revokes links but is not data erasure. Establish backup, retention, orphan cleanup and deletion procedures.
-- To test billing use Stripe test mode, signed webhooks and configured recurring prices. Exercise duplicate events, cancellations, retries, failed renewals and plan changes. Email sharing requires a verified Resend sender and API key. The activity feed is not a delivery log.
+- The activity feed records review events, not proof of mail delivery.
+
+### Paid pilot checklist
+
+1. Keep the pilot invitation in place. Store provider secrets only on the pilot Worker. Use a separate test environment and bucket for provider rehearsals. Set APP_URL to the exact trusted HTTPS origin without a trailing slash.
+2. Verify the sending domain in Resend. Set RESEND_API_KEY and EMAIL_FROM. Confirm a studio can verify its mailbox under Settings, request a reset, receive a code and use it once within 15 minutes. Verify proof sharing, comment and decision notifications with controlled addresses. Delivery errors must leave the proof link available for manual sharing.
+3. In Stripe test mode configure a USD 12 monthly recurring Starter price, quantity one, and a customer portal allowing payment updates and cancellation. Disable portal plan changes. Set STRIPE_MODE=test, STRIPE_STARTER_PRICE_ID, STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET. Send checkout.session.completed, invoice.paid, invoice.payment_failed and customer.subscription.created/updated/deleted to /api/stripe/webhook. Pro and Studio are planned only.
+4. Test a successful subscription, duplicate submissions, payment failure, portal cancellation and retried events. Only confirmed Starter subscriptions unlock paid limits. Never switch a test workspace to live. Use separate live keys, webhook and price in the live environment only after approval. Leave checkout off until then.
+
+### Encrypted studio rehearsal
+
+Use a trusted Mac signed in through Wrangler. The script only reads the private pilot bucket and restores into a new local directory. Set ALBUM_STUDIO_EMAIL and PROOFALBUM_SECRET securely in the operator environment. Set ALBUM_BACKUP_KEY to a path outside Git containing 32 independent random bytes. Secure the key separately from the backup.
+
+```bash
+node scripts/studio-backup.mjs export /secure/unique-snapshot
+node scripts/studio-backup.mjs restore /secure/unique-snapshot /secure/new-rehearsal
+```
+
+Use new paths each time. If files change during export, retry in a fresh folder. An incomplete snapshot lacks an authenticated manifest. Restore verifies image hashes, removes share links and recovery codes, and invalidates sessions. The restored folder contains sensitive plaintext. Keep it isolated from production and payment providers. This is a per-studio rehearsal, not scheduled disaster recovery. Before accepting real files, define retention and deletion, schedule independent backups and rehearse returning a restored workspace to a separate Worker.

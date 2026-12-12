@@ -45,7 +45,10 @@ afterEach(async () => {
 
 it("separates studio accounts, normalizes sign-in and expires signed sessions", async () => {
   const owner = await registerStudio("Studio", user, password);
-  expect(await authenticateStudio(user.toUpperCase(), password)).toBe(owner);
+  expect(await authenticateStudio(user.toUpperCase(), password)).toEqual({
+    id: owner,
+    version: 0,
+  });
   expect(await authenticateStudio(user, "another password")).toBeNull();
   await expect(registerStudio("Other name", user, password)).rejects.toThrow(
     SaveConflict,

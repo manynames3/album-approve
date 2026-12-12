@@ -193,8 +193,16 @@ try {
       ),
     );
     assert.equal(
-      await plans.getByRole("link", { name: /try studio preview/ }).count(),
-      4,
+      await plans
+        .getByRole("link", { name: "Use your invitation" })
+        .getAttribute("href"),
+      "/sign-up",
+    );
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Try the client proof" })
+        .getAttribute("href"),
+      "/proof/demo-proof-token",
     );
     await plans.evaluate((el) =>
       window.scrollTo(0, el.getBoundingClientRect().top + scrollY - 50),
@@ -226,7 +234,13 @@ try {
     () => window.ScrollCraft?.instances.length === 1,
   );
   await destination.locator('header a[href="#access"]').click();
-  await destination.locator('header a[href="/proof/demo-proof-token"]').click();
+  assert.equal(
+    await destination
+      .getByRole("link", { name: "Use invite", exact: true })
+      .getAttribute("href"),
+    "/sign-up",
+  );
+  await destination.locator('#draft a[href="/proof/demo-proof-token"]').click();
   await destination.locator("[data-spread-canvas]").waitFor();
   assert.equal(
     await destination.evaluate(() => window.ScrollCraft?.instances.length || 0),

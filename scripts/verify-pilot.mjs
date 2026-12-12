@@ -136,6 +136,22 @@ try {
   await returning.waitForURL(/revoked=1/);
   await guest.reload();
   await button(guest, "Open proof").waitFor();
+  await returning.goto(base + "/dashboard/settings");
+  await field(returning, "password").fill(credentials.password);
+  await button(returning, "Generate recovery code").click();
+  const code = await returning.locator('[role="status"] code').innerText();
+  const newPassword = randomUUID();
+  await guest.goto(base + "/recover");
+  await guest.locator("#email").fill(credentials.email);
+  await fill(guest, { code, password: newPassword, confirm: newPassword });
+  await button(guest, "Reset password and sign out all devices").click();
+  await guest.waitForURL(/sign-in.*reset=done/);
+  await owner.goto(base + "/dashboard");
+  await owner.waitForURL(/sign-in/);
+  await fill(guest, { email: credentials.email, password: newPassword });
+  await button(guest, "Continue").click();
+  await guest.waitForURL("**/dashboard");
+  console.log("Recovery code, session invalidation and new password passed");
   assert.deepEqual(errors, []);
   console.log("Fresh sign-in, locked v1 and editable v2 passed");
 } finally {
