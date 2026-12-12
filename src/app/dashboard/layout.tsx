@@ -46,11 +46,15 @@ export default async function DashboardLayout({
               <div className="flex items-center gap-2">
                 <Sparkles className="size-3.5 text-emerald-600" aria-hidden />
                 <span className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-500">
-                  Demo workspace
+                  {process.env.PROOFALBUM_STORAGE === "memory"
+                    ? "Temporary preview"
+                    : "Studio access"}
                 </span>
               </div>
               <p className="mt-2 text-xs leading-5 text-zinc-500">
-                Harper album review from upload to approval.
+                {process.env.PROOFALBUM_STORAGE === "memory"
+                  ? "Use fictional files only. Saves can disappear."
+                  : "Approved versions are locked. Create a revision to make changes."}
               </p>
             </div>
           </div>
@@ -107,6 +111,16 @@ export default async function DashboardLayout({
             </Button>
           </form>
         </header>
+        <nav
+          aria-label="Studio"
+          className="flex justify-around p-3 text-sm border-b lg:hidden"
+        >
+          {navItems.map((item) => (
+            <Link href={item.href} key={item.href}>
+              {item.label}
+            </Link>
+          ))}
+        </nav>
         <main className="mx-auto min-w-0 max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           {children}
         </main>

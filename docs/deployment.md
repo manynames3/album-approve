@@ -23,22 +23,40 @@ The `Deploy Cloudflare demo` workflow builds the actual OpenNext Worker, runs li
 
 The workflow runs manually on `main`, or when its own workflow file changes on `main`. Ordinary app pushes do not automatically deploy. Missing credentials skip deployment with an explicit warning; a green build alone does not mean the live site was updated. Successful deployments check the homepage, demo proof, and all four sample assets. Existing Worker runtime secrets remain managed separately in Cloudflare.
 
-## Production Target
+## Private pilot
 
-For production traffic, implement database-backed operations in `src/server/store.ts`, durable private object storage in `src/server/storage.ts`, and production identity/membership enforcement. Supabase currently supplies a schema and readiness check, not application persistence. Setting its environment variables alone will not move data out of memory. Configure the services below only as part of that implementation and validation. See [ADR 0005](adrs/0005-workers-disposable-hosted-preview.md).
+The public demo stays in memory. The separate `wrangler.pilot.jsonc` targets an invitation-only Worker with an `ALBUMS` bucket and `PROOF_LIMIT` rate limiter. Each owner has a JSON workspace updated with conditional writes. Files use separate immutable keys. This is a single-owner, low-volume pilot. Supabase remains a schema experiment.
 
-## Supabase
+### Local rehearsal
 
-Run `supabase/migrations/0001_initial_schema.sql`, create a private `album-spreads` bucket, and use a service role key only on the server. If you expose Supabase from the browser later, keep RLS policies enabled and test token isolation. `src/server/repository.ts` exposes a schema readiness check so production bootstrapping can fail early when Supabase is misconfigured.
+Use Node 22 and a clean checkout. Both secrets below are disposable fixtures, only for local emulation. No external provider keys should be present.
 
-## Stripe
+```bash
+npm ci
+npx --no-install opennextjs-cloudflare build
+npx --no-install wrangler dev --local --config wrangler.pilot.jsonc --ip 127.0.0.1 --port 8787 --persist-to .wrangler/pilot --var APP_URL:http://localhost:8787 --var PROOFALBUM_SECRET:disposable-local-test-secret-never-use-in-production --var PROOFALBUM_INVITE:disposable-local-invitation-for-test
+```
 
-Create Starter, Pro, and Studio recurring prices. Set the corresponding price IDs and point a webhook endpoint at `/api/stripe/webhook`.
+From another terminal, with Playwright available (or `PLAYWRIGHT_MODULE` set to its absolute path):
 
-## Email
+```bash
+node scripts/verify-pilot.mjs
+BASE_URL=http://localhost:8787 node scripts/verify-marketing.mjs
+```
 
-Verify a sending domain in Resend or Postmark. The email boundary is `src/server/email.ts`, so replacing providers should not change dashboard or proofing code.
+Use `BROWSER_CHANNEL=chrome` for installed Chrome. For WebKit restart Wrangler with `--local-protocol https` and `--var APP_URL:https://localhost:8787` instead of the HTTP origin. Run `BROWSER_ENGINE=webkit BASE_URL=https://localhost:8787 node scripts/verify-pilot.mjs` to exercise secure cookies. These checks create disposable data. Restart with the same storage path to confirm persistence. Review the public sample in two separate browser contexts; approval in one should leave the other editable.
 
-## Production Hardening
+### Before inviting a studio
 
-Add rate limiting, background image/PDF rendering, file scanning if required by your customer segment, structured logging, and monitoring for webhook failures.
+1. Check Worker name and runtime `APP_URL`. Use an isolated private bucket named as configured, without public access. Do not reuse the public demo Worker or its signing secret.
+2. Set independent random Worker secrets for `PROOFALBUM_SECRET` (at least 32 characters) and `PROOFALBUM_INVITE` (at least 24). The invitation is a shared pilot code, not identity verification. Back up the signing key separately. It derives account IDs and verifies proof links. Changing it without a migration breaks access.
+3. Review costs and Worker limits. Build and check `npx wrangler deploy --dry-run --config wrangler.pilot.jsonc`. Only after authorization deploy that config. Never enable the local fixture login remotely. Keep Stripe and Resend unset until tested separately.
+4. Use synthetic files on the deployed pilot. Verify two studios, mobile review, expired and revoked links, old tabs, a redeployment, and restore to an isolated bucket. Test current macOS Safari and Chrome. Do not use real client photos until retention, deletion and recovery are verified.
+5. Roll back to the prior compatible Worker if checks fail. Keep the bucket and signing key intact. Never point the pilot at memory as a fallback.
+
+### Known boundaries
+
+- Studio sign-in uses a password and seven-day signed session. No verified email or self-service recovery. Proof names and emails are self-reported. Do not treat them as verified signatures.
+- Signed image URLs can last up to one hour after proof revocation. Protect logs from proof URLs, cookies and query strings. The pilot disables Worker observability by default. Enable redacted monitoring and alerts before broader use.
+- Version copies share original files. Unreferenced files are removed after deletion or replacement. An interrupted upload or failed cleanup may leave orphaned files. Archive revokes links but is not data erasure. Establish backup, retention, orphan cleanup and deletion procedures.
+- To test billing use Stripe test mode, signed webhooks and configured recurring prices. Exercise duplicate events, cancellations, retries, failed renewals and plan changes. Email sharing requires a verified Resend sender and API key. The activity feed is not a delivery log.

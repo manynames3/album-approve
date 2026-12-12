@@ -127,6 +127,9 @@
 .primary:active {
   transform: translateY(1px);
 }
+.heroCopy .textLink {
+  margin-inline: 10px;
+}
 .textLink {
   display: inline-flex;
   min-height: 44px;
@@ -152,12 +155,14 @@
   font-size: 13px;
 }
 .hero h1 {
-  font-size: 68px;
+  font-size: 60px;
+  text-wrap: balance;
   font-weight: 400;
   line-height: 1.08;
   margin: 10px 0 8px;
 }
 .heroLead {
+  max-width: 58ch;
   font-size: 18px;
   line-height: 1.5;
   margin: 0 auto 10px;
@@ -425,7 +430,7 @@
   text-align: center;
 }
 .close h2 {
-  font-size: 44px;
+  font-size: 38px;
   font-weight: 400;
   line-height: 1.15;
   margin-bottom: 28px;

@@ -48,6 +48,7 @@ describe("ProofAlbum demo store", () => {
   it("rejects comments for spreads outside the proof link", async () => {
     await expect(
       addCommentByToken({
+        revision: (await getProofByToken(DEMO_SHARE_TOKEN))!.revision,
         token: DEMO_SHARE_TOKEN,
         spreadId: "spread_that_is_not_in_this_version",
         authorName: "Maya Harper",
@@ -59,6 +60,7 @@ describe("ProofAlbum demo store", () => {
 
   it("records comments and approval decisions on the album version", async () => {
     const comment = await addCommentByToken({
+      revision: (await getProofByToken(DEMO_SHARE_TOKEN))!.revision,
       token: DEMO_SHARE_TOKEN,
       spreadId: "spread_cover",
       authorName: "Maya Harper",
@@ -70,6 +72,8 @@ describe("ProofAlbum demo store", () => {
       clientName: "Maya Harper",
       clientEmail: "maya@example.com",
       decision: "approved",
+      confirmed: true,
+      revision: (await getProofByToken(DEMO_SHARE_TOKEN))!.revision,
     });
     const data = await readData();
     const version = data.albumVersions.find(

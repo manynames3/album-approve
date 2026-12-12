@@ -29,7 +29,7 @@ export async function GET(
       headers: {
         "Content-Type": asset.contentType,
         "Content-Length": String(asset.size),
-        "Cache-Control": "private, max-age=300",
+        "Cache-Control": "private, no-store",
       },
     });
   } catch {

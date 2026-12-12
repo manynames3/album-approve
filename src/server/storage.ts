@@ -1,3 +1,4 @@
+import { isCloud, privateBucket } from "./workspace";
 import path from "node:path";
 import { hmacDigest, isSafeEqual } from "@/server/security";
 
@@ -13,7 +14,7 @@ export const ACCEPTED_PDF_TYPES = new Set([
   "application/x-pdf",
 ]);
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
-export const MAX_PDF_UPLOAD_BYTES = 50 * 1024 * 1024;
+export const MAX_PDF_UPLOAD_BYTES = 15 * 1024 * 1024;
 
 function shouldUseMemoryStorage() {
   return process.env.PROOFALBUM_STORAGE === "memory";
@@ -122,6 +123,12 @@ export function contentTypeForKey(storageKey: string) {
 export async function readStoredAsset(storageKey: string) {
   const key = normalizeStorageKey(storageKey);
 
+  if (isCloud()) {
+    const obj = await (await privateBucket()).get("assets/" + key);
+    if (!obj) throw new Error("Asset not found.");
+    const bytes = Buffer.from(await obj.arrayBuffer());
+    return { bytes, size: bytes.length, contentType: contentTypeForKey(key) };
+  }
   if (shouldUseMemoryStorage()) {
     const bytes = memoryAssets().get(key);
     if (!bytes) {
@@ -150,6 +157,15 @@ export async function readStoredAsset(storageKey: string) {
 }
 
 export async function writeStoredAsset(storageKey: string, bytes: Buffer) {
+  if (isCloud()) {
+    const saved = await (
+      await privateBucket()
+    ).put("assets/" + normalizeStorageKey(storageKey), bytes, {
+      onlyIf: { etagDoesNotMatch: "*" },
+    });
+    if (!saved) throw new Error("Could not save file.");
+    return;
+  }
   if (shouldUseMemoryStorage()) {
     memoryAssets().set(normalizeStorageKey(storageKey), Buffer.from(bytes));
     return;
@@ -158,14 +174,30 @@ export async function writeStoredAsset(storageKey: string, bytes: Buffer) {
   const filePath = storagePath(storageKey);
   const { mkdir, writeFile } = await fsPromises();
   await mkdir(path.dirname(filePath), { recursive: true });
-  await writeFile(filePath, bytes);
+  await writeFile(filePath, bytes, { flag: "wx", mode: 0o600 });
+}
+
+// Only called after a successful metadata commit, for private uploads with no remaining references.
+export async function removeStoredAsset(storageKey: string) {
+  const key = normalizeStorageKey(storageKey);
+  if (!key.startsWith("studio_")) return;
+  if (isCloud()) return (await privateBucket()).delete("assets/" + key);
+  if (shouldUseMemoryStorage()) {
+    memoryAssets().delete(key);
+    return;
+  }
+  await (await fsPromises()).unlink(storagePath(key));
 }
 
 export function validateUploadFile(file: File) {
   const extension = path.extname(file.name).toLowerCase();
 
   if (ACCEPTED_IMAGE_TYPES.has(file.type)) {
-    if (![".jpg", ".jpeg", ".png"].includes(extension)) {
+    if (
+      file.type === "image/png"
+        ? extension !== ".png"
+        : ![".jpg", ".jpeg"].includes(extension)
+    ) {
       throw new Error("Spread file extension must be .jpg, .jpeg, or .png.");
     }
 
@@ -182,7 +214,7 @@ export function validateUploadFile(file: File) {
     }
 
     if (file.size <= 0 || file.size > MAX_PDF_UPLOAD_BYTES) {
-      throw new Error("PDF imports must be between 1 byte and 50 MB.");
+      throw new Error("PDF imports must be between 1 byte and 15 MB.");
     }
 
     return;
@@ -220,13 +252,14 @@ export function detectImageDimensions(bytes: Buffer, mimeType: string) {
       }
 
       const marker = bytes[offset + 1];
+      if (offset + 4 > bytes.length) break;
       const length = bytes.readUInt16BE(offset + 2);
       const isStartOfFrame =
         marker >= 0xc0 &&
         marker <= 0xcf &&
         ![0xc4, 0xc8, 0xcc].includes(marker);
 
-      if (isStartOfFrame) {
+      if (isStartOfFrame && offset + 9 <= bytes.length) {
         return {
           width: bytes.readUInt16BE(offset + 7),
           height: bytes.readUInt16BE(offset + 5),
@@ -237,7 +270,7 @@ export function detectImageDimensions(bytes: Buffer, mimeType: string) {
     }
   }
 
-  return { width: 1400, height: 900 };
+  throw new Error("Invalid image. Export a JPG or PNG file and try again.");
 }
 
 export function estimatePdfPageCount(bytes: Buffer) {

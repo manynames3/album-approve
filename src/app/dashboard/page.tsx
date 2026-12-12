@@ -1,3 +1,4 @@
+import { PLAN_LIMITS } from "@/server/billing";
 import Link from "next/link";
 import type React from "react";
 import {
@@ -44,6 +45,7 @@ export default async function DashboardPage() {
 
   const { studio, projects, subscription, metrics, emailEvents } =
     await getDashboardData(user.id);
+  const limit = PLAN_LIMITS[subscription?.plan || "free"].activeProjects;
 
   return (
     <div className="space-y-7">
@@ -151,6 +153,17 @@ export default async function DashboardPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
+                {!projects.length && (
+                  <TableRow>
+                    <TableCell
+                      colSpan={5}
+                      className="whitespace-normal py-8 text-sm text-zinc-600"
+                    >
+                      Create your first album, then upload your exported
+                      spreads.
+                    </TableCell>
+                  </TableRow>
+                )}
                 {projects.map((project) => (
                   <TableRow key={project.id}>
                     <TableCell>
@@ -201,33 +214,40 @@ export default async function DashboardPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <form action={createProjectAction} className="space-y-4">
-                <Field
-                  label="Project title"
-                  name="title"
-                  placeholder="Collins heirloom album"
-                />
-                <Field
-                  label="Client name"
-                  name="clientName"
-                  placeholder="Jordan Collins"
-                />
-                <Field
-                  label="Client email"
-                  name="clientEmail"
-                  placeholder="client@example.com"
-                  type="email"
-                />
-                <Field
-                  label="Client phone"
-                  name="clientPhone"
-                  placeholder="+1 555 0100"
-                />
-                <Button className="w-full gap-2">
-                  <Plus className="size-4" aria-hidden="true" />
-                  Create album
-                </Button>
-              </form>
+              {limit !== "unlimited" && metrics.activeProjects >= limit ? (
+                <p className="text-sm leading-6 text-zinc-600">
+                  You have reached your active album limit. Archive a completed
+                  album to start another. Archiving closes its client links.
+                </p>
+              ) : (
+                <form action={createProjectAction} className="space-y-4">
+                  <Field
+                    label="Project title"
+                    name="title"
+                    placeholder="Collins heirloom album"
+                  />
+                  <Field
+                    label="Client name"
+                    name="clientName"
+                    placeholder="Jordan Collins"
+                  />
+                  <Field
+                    label="Client email"
+                    name="clientEmail"
+                    placeholder="client@example.com"
+                    type="email"
+                  />
+                  <Field
+                    label="Client phone (optional)"
+                    name="clientPhone"
+                    placeholder="+1 555 0100"
+                  />
+                  <Button className="w-full gap-2">
+                    <Plus className="size-4" aria-hidden="true" />
+                    Create album
+                  </Button>
+                </form>
+              )}
             </CardContent>
           </Card>
 
@@ -245,7 +265,9 @@ export default async function DashboardPage() {
                     {subscription?.plan || "free"}
                   </p>
                   <p className="text-xs text-zinc-500">
-                    Renews {formatDate(subscription?.currentPeriodEnd)}
+                    {subscription?.currentPeriodEnd
+                      ? "Renews " + formatDate(subscription.currentPeriodEnd)
+                      : "Current access"}
                   </p>
                 </div>
                 <StatusBadge status={subscription?.status || "trialing"} />
@@ -336,7 +358,8 @@ function Field({
         name={name}
         placeholder={placeholder}
         type={type}
-        required
+        minLength={name === "clientPhone" ? undefined : 2}
+        required={name !== "clientPhone"}
       />
     </div>
   );

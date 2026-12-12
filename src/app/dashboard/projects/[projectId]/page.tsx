@@ -1,3 +1,4 @@
+import { hashShareToken } from "@/server/security";
 import Link from "next/link";
 import type React from "react";
 import {
@@ -14,6 +15,7 @@ import {
 import {
   archiveProjectAction,
   createShareLinkAction,
+  revokeShareLinkAction,
   createVersionAction,
   resolveCommentAction,
 } from "@/app/actions/dashboard";
@@ -31,7 +33,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
 import { absoluteUrl, formatDateTime } from "@/lib/format";
 import { getCurrentUser } from "@/server/auth";
 import { DEMO_SHARE_TOKEN, getProjectDetail } from "@/server/store";
@@ -43,7 +44,13 @@ export default async function ProjectPage({
   searchParams,
 }: {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<{ shareToken?: string; updatedSpread?: string }>;
+  searchParams: Promise<{
+    revoked?: string;
+    error?: string;
+    shareToken?: string;
+    mail?: string;
+    updatedSpread?: string;
+  }>;
 }) {
   const user = await getCurrentUser();
   if (!user) {
@@ -51,10 +58,17 @@ export default async function ProjectPage({
   }
 
   const { projectId } = await params;
-  const { shareToken, updatedSpread } = await searchParams;
+  const { shareToken, updatedSpread, mail, revoked, error } =
+    await searchParams;
   const project = await getProjectDetail(user.id, projectId);
   const latestVersion = project.versions[0];
-  const newShareUrl = shareToken ? absoluteUrl(`/proof/${shareToken}`) : null;
+  const newShareUrl =
+    shareToken &&
+    project.versions.some((v) =>
+      v.shareLinks.some((l) => l.tokenHash === hashShareToken(shareToken)),
+    )
+      ? absoluteUrl(`/proof/${shareToken}`)
+      : null;
   const latestOpenComments = latestVersion
     ? latestVersion.comments.filter((comment) => !comment.resolvedAt).length
     : 0;
@@ -115,7 +129,9 @@ export default async function ProjectPage({
                 icon={Send}
                 label={
                   latestVersion
-                    ? `v${latestVersion.versionNumber} flipbook shared`
+                    ? latestVersion.shareLinks.length
+                      ? `v${latestVersion.versionNumber} flipbook shared`
+                      : "No active proof link"
                     : "No version yet"
                 }
                 tone="blue"
@@ -135,18 +151,36 @@ export default async function ProjectPage({
         </div>
       </section>
 
-      {updatedSpread && latestVersion?.spreads.some((spread) => spread.id === updatedSpread) ? (
-        <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+      {updatedSpread &&
+      latestVersion?.spreads.some((spread) => spread.id === updatedSpread) ? (
+        <p
+          role="status"
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+        >
           Replacement saved. The client proof now shows the updated spread.
         </p>
       ) : null}
 
+      {error === "expiry" && (
+        <p role="alert" className="text-sm text-red-700">
+          Choose a future expiration time in UTC and create the link again.
+        </p>
+      )}
+      {revoked === "1" && (
+        <p role="status" className="text-sm text-teal-800">
+          Proof link revoked. Previously issued image URLs expire within an
+          hour.
+        </p>
+      )}
       {newShareUrl ? (
         <Card className="border-teal-200 bg-teal-50">
           <CardContent className="flex flex-col gap-3 pt-0 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-sm font-medium text-teal-950">
-                Share link created
+                Share link created.{" "}
+                {mail === "accepted"
+                  ? "Email accepted for delivery."
+                  : "Email was not sent. Copy this link now to send it yourself."}
               </p>
               <p className="break-all text-sm text-teal-800">{newShareUrl}</p>
             </div>
@@ -183,8 +217,12 @@ export default async function ProjectPage({
         />
       </section>
 
-      <Tabs defaultValue={latestVersion?.id} className="gap-4">
-        <TabsList>
+      <Tabs
+        key={latestVersion?.id}
+        defaultValue={latestVersion?.id}
+        className="gap-4"
+      >
+        <TabsList className="max-w-full justify-start overflow-x-auto">
           {project.versions.map((version) => (
             <TabsTrigger key={version.id} value={version.id}>
               v{version.versionNumber}
@@ -205,6 +243,12 @@ export default async function ProjectPage({
               className="space-y-6"
             >
               <SpreadManager
+                allowPdf={process.env.PROOFALBUM_STORAGE !== "r2"}
+                locked={
+                  !!version.approvedAt ||
+                  version.status === "approved" ||
+                  project.status === "archived"
+                }
                 projectId={project.id}
                 albumVersionId={version.id}
                 spreads={version.spreads.map((spread) => {
@@ -270,13 +314,15 @@ export default async function ProjectPage({
                         <Input
                           id={`password-${version.id}`}
                           name="password"
+                          type="password"
+                          maxLength={80}
                           minLength={6}
                           placeholder="Leave blank for token-only access"
                         />
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor={`expires-${version.id}`}>
-                          Expiration
+                          Expiration (UTC)
                         </Label>
                         <Input
                           id={`expires-${version.id}`}
@@ -284,11 +330,46 @@ export default async function ProjectPage({
                           type="datetime-local"
                         />
                       </div>
-                      <Button className="self-end gap-2">
+                      <Button
+                        disabled={
+                          !version.spreads.length ||
+                          (version.id !== latestVersion?.id &&
+                            !version.approvedAt) ||
+                          project.status === "archived"
+                        }
+                        className="self-end gap-2"
+                      >
                         <Link2 className="size-4" aria-hidden="true" />
                         Create proof link
                       </Button>
                     </form>
+                    {version.shareLinks
+                      .filter((l) => l.id !== "share_demo")
+                      .map((l) => (
+                        <form
+                          key={l.id}
+                          action={revokeShareLinkAction}
+                          className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-zinc-600"
+                        >
+                          <input type="hidden" name="linkId" value={l.id} />
+                          <input
+                            type="hidden"
+                            name="projectId"
+                            value={project.id}
+                          />
+                          <p>
+                            Created {formatDateTime(l.createdAt)} ·{" "}
+                            {l.passwordHash ? "Password required" : "Link only"}
+                            <br />
+                            {l.expiresAt
+                              ? "Expires " + formatDateTime(l.expiresAt)
+                              : "No expiration"}
+                          </p>
+                          <Button variant="outline" size="sm">
+                            Revoke link
+                          </Button>
+                        </form>
+                      ))}
                   </CardContent>
                 </Card>
 
@@ -296,7 +377,9 @@ export default async function ProjectPage({
                   <CardHeader>
                     <CardTitle>Revision</CardTitle>
                     <CardDescription>
-                      Start a new version for replacement rounds.
+                      Copy the latest spreads into a new draft. This closes
+                      previous unapproved proof links. Approved versions stay
+                      locked.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -306,7 +389,11 @@ export default async function ProjectPage({
                         name="projectId"
                         value={project.id}
                       />
-                      <Button variant="outline" className="w-full gap-2">
+                      <Button
+                        disabled={project.status === "archived"}
+                        variant="outline"
+                        className="w-full gap-2"
+                      >
                         <Plus className="size-4" aria-hidden="true" />
                         Create revised version
                       </Button>
@@ -393,6 +480,10 @@ export default async function ProjectPage({
                             </span>
                             <StatusBadge status={approval.decision} />
                           </div>
+                          <p className="text-xs break-all text-zinc-600 mt-2">
+                            {formatDateTime(approval.createdAt)} ·{" "}
+                            {approval.clientEmail} · {approval.id}
+                          </p>
                           {approval.message ? (
                             <p className="mt-2 text-zinc-600">
                               {approval.message}
@@ -408,21 +499,6 @@ export default async function ProjectPage({
           );
         })}
       </Tabs>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Revision notes</CardTitle>
-          <CardDescription>
-            Internal notes for this album review cycle.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Textarea
-            readOnly
-            value="Use this area for production handoff details, retouching notes, album lab instructions, or context for the next revision round."
-          />
-        </CardContent>
-      </Card>
     </div>
   );
 }

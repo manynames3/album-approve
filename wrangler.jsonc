@@ -11,6 +11,13 @@
   "observability": {
     "enabled": true,
   },
+  "ratelimits": [
+    {
+      "name": "PROOF_LIMIT",
+      "namespace_id": "72601",
+      "simple": { "limit": 15, "period": 60 },
+    },
+  ],
   "vars": {
     "NEXT_PUBLIC_APP_URL": "https://album-approve.hangi87.workers.dev",
     "PROOFALBUM_STORAGE": "memory",

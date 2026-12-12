@@ -10,14 +10,21 @@ const DEFAULT_DEV_SECRET = "proofalbum-local-development-secret";
 function appSecret() {
   const configuredSecret = process.env.PROOFALBUM_SECRET;
 
+  if (
+    process.env.PROOFALBUM_STORAGE === "r2" &&
+    (!configuredSecret || configuredSecret.length < 32)
+  )
+    throw new Error("Configure a strong signing secret.");
+  if (
+    process.env.NODE_ENV === "production" &&
+    configuredSecret === "replace-with-a-long-random-secret"
+  )
+    throw new Error("Replace the example signing secret.");
   if (configuredSecret) {
     return configuredSecret;
   }
 
-  if (
-    process.env.NODE_ENV === "production" &&
-    process.env.PROOFALBUM_STORAGE !== "memory"
-  ) {
+  if (process.env.NODE_ENV === "production") {
     throw new Error("PROOFALBUM_SECRET is required in production.");
   }
 

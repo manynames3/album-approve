@@ -3,7 +3,8 @@ export function formatDate(value?: string) {
     return "Not set";
   }
 
-  return new Intl.DateTimeFormat("en", {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -15,12 +16,8 @@ export function formatDateTime(value?: string) {
     return "Not set";
   }
 
-  return new Intl.DateTimeFormat("en", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
+  // Use the same literal timestamp on Workers and every browser engine.
+  return new Date(value).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 }
 
 export function formatBytes(bytes: number) {
@@ -42,6 +39,7 @@ export function formatBytes(bytes: number) {
 
 export function absoluteUrl(path: string) {
   const baseUrl =
+    process.env.APP_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||
     process.env.VERCEL_PROJECT_PRODUCTION_URL ||
     "http://localhost:3000";

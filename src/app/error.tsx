@@ -1,28 +1,16 @@
 "use client";
-
 import { Button } from "@/components/ui/button";
-
-export default function ErrorPage({
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
+export default function ErrorPage({ reset }: { reset: () => void }) {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-zinc-100 px-4">
-      <div className="max-w-md text-center">
-        <p className="text-sm font-medium text-red-700">Error</p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          Something went wrong
-        </h1>
-        <p className="mt-3 text-sm text-zinc-600">
-          Retry the request. If this persists, contact support with the time and
-          the page you were viewing.
-        </p>
-        <Button className="mt-6" onClick={reset}>
-          Try again
-        </Button>
-      </div>
+    <main className="mx-auto max-w-lg space-y-5 px-6 py-24">
+      <h1 className="text-2xl font-semibold">
+        We couldn’t complete that request.
+      </h1>
+      <p role="alert" className="leading-6 text-zinc-600">
+        Check the latest album before trying again. If you were saving a change,
+        it may already appear there.
+      </p>
+      <Button onClick={reset}>Reload view</Button>
     </main>
   );
 }

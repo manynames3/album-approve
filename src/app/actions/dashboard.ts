@@ -9,6 +9,7 @@ import {
   createAlbumVersion,
   createProject,
   createShareLink,
+  revokeShareLink,
   deleteSpread,
   getProjectDetail,
   reorderSpread,
@@ -155,10 +156,25 @@ export async function replaceSpreadAction(formData: FormData) {
   };
 }
 
+export async function revokeShareLinkAction(formData: FormData) {
+  const userId = await requireUserId();
+  const projectId = formString(formData, "projectId");
+  await revokeShareLink(userId, projectId, formString(formData, "linkId"));
+  revalidatePath("/dashboard/projects/" + projectId);
+  redirect("/dashboard/projects/" + projectId + "?revoked=1");
+}
+
 export async function createShareLinkAction(formData: FormData) {
   const userId = await requireUserId();
   const rawExpiresAt = formString(formData, "expiresAt");
-  const expiresAt = rawExpiresAt ? new Date(rawExpiresAt).toISOString() : "";
+  const date = new Date(rawExpiresAt + "Z");
+  if (rawExpiresAt && !(date.getTime() > Date.now()))
+    redirect(
+      "/dashboard/projects/" +
+        encodeURIComponent(formString(formData, "projectId")) +
+        "?error=expiry",
+    );
+  const expiresAt = rawExpiresAt ? date.toISOString() : "";
   const input = shareLinkSchema.parse({
     projectId: formData.get("projectId"),
     albumVersionId: formData.get("albumVersionId"),
@@ -170,7 +186,7 @@ export async function createShareLinkAction(formData: FormData) {
   const detail = await getProjectDetail(userId, input.projectId);
   const proofUrl = absoluteUrl(`/proof/${token}`);
 
-  await sendEmailOrLog({
+  const delivered = await sendEmailOrLog({
     studioId: detail.studio.id,
     projectId: detail.id,
     to: detail.client.email,
@@ -181,7 +197,7 @@ export async function createShareLinkAction(formData: FormData) {
 
   revalidatePath(`/dashboard/projects/${input.projectId}`);
   redirect(
-    `/dashboard/projects/${input.projectId}?shareToken=${encodeURIComponent(token)}`,
+    `/dashboard/projects/${input.projectId}?shareToken=${encodeURIComponent(token)}&mail=${delivered ? "accepted" : "manual"}`,
   );
 }
 

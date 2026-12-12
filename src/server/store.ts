@@ -6,6 +6,7 @@ import {
 } from "@/lib/demo-album";
 import {
   createId,
+  hmacDigest,
   createShareToken,
   hashPassword,
   hashShareToken,
@@ -21,6 +22,7 @@ import {
   signedAssetUrl,
   validateUploadFile,
   writeStoredAsset,
+  removeStoredAsset,
 } from "@/server/storage";
 import { PLAN_LIMITS } from "@/server/billing";
 import type {
@@ -42,42 +44,18 @@ import type {
   User,
 } from "@/server/types";
 
-export const DEMO_USER_ID = "user_demo";
+import {
+  DEMO_USER_ID,
+  clearDemoWorkspace,
+  loadWorkspace,
+  insertWorkspace,
+  writeWorkspace as writeData,
+  SaveConflict,
+  isCloud,
+} from "./workspace";
+export { DEMO_USER_ID };
 export const DEMO_STUDIO_ID = "studio_evergreen";
 export const DEMO_SHARE_TOKEN = "demo-proof-token";
-
-type ProofAlbumGlobal = typeof globalThis & {
-  __proofAlbumMemoryData?: ProofAlbumData;
-};
-
-function shouldUseMemoryStore() {
-  return process.env.PROOFALBUM_STORAGE === "memory";
-}
-
-async function fsPromises() {
-  return import("node:fs/promises");
-}
-
-function dataFile() {
-  const testOverride =
-    process.env.NODE_ENV === "test"
-      ? process.env.PROOFALBUM_DATA_DIR
-      : undefined;
-
-  return path.join(
-    testOverride || path.join(process.cwd(), ".data"),
-    "proofalbum-demo.json",
-  );
-}
-
-async function ensureDataDir() {
-  if (shouldUseMemoryStore()) {
-    return;
-  }
-
-  const { mkdir } = await fsPromises();
-  await mkdir(path.dirname(dataFile()), { recursive: true });
-}
 
 function createSeedData(): ProofAlbumData {
   const createdAt = "2026-05-11T12:00:00.000Z";
@@ -233,52 +211,145 @@ function upgradeDemoData(data: ProofAlbumData) {
 }
 
 export async function resetDemoData() {
+  if (isCloud()) throw new Error("Cloud workspaces cannot be seeded.");
+  clearDemoWorkspace();
+  const existing = await loadWorkspace(DEMO_USER_ID);
   const seed = createSeedData();
-
-  if (shouldUseMemoryStore()) {
-    (globalThis as ProofAlbumGlobal).__proofAlbumMemoryData = seed;
-    return seed;
-  }
-
-  const { writeFile } = await fsPromises();
-  await ensureDataDir();
-  await writeFile(dataFile(), JSON.stringify(seed, null, 2));
+  if (existing) await writeData(Object.assign(existing, seed));
+  else await insertWorkspace(DEMO_USER_ID, seed);
   return seed;
 }
 
-export async function readData(): Promise<ProofAlbumData> {
-  if (shouldUseMemoryStore()) {
-    const store = globalThis as ProofAlbumGlobal;
-    if (!store.__proofAlbumMemoryData) {
-      return resetDemoData();
-    }
-
-    return upgradeDemoData(store.__proofAlbumMemoryData);
-  }
-
+export async function readData(owner = DEMO_USER_ID): Promise<ProofAlbumData> {
+  const data = await loadWorkspace(owner);
+  if (data) return upgradeDemoData(data);
+  if (owner !== DEMO_USER_ID) throw new Error("Workspace unavailable");
   try {
-    const { readFile } = await fsPromises();
-    const raw = await readFile(dataFile(), "utf8");
-    return upgradeDemoData(JSON.parse(raw) as ProofAlbumData);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT") {
-      throw error;
-    }
-
-    return resetDemoData();
+    await insertWorkspace(owner, createSeedData());
+  } catch (e) {
+    if (!(e instanceof SaveConflict)) throw e;
   }
+  const seeded = await loadWorkspace(owner);
+  if (!seeded) throw new Error("Demo unavailable");
+  return seeded;
 }
 
-async function writeData(data: ProofAlbumData) {
-  if (shouldUseMemoryStore()) {
-    (globalThis as ProofAlbumGlobal).__proofAlbumMemoryData = data;
-    return;
-  }
+function accountId(email: string) {
+  return (
+    "user_" + hmacDigest("account:" + email.trim().toLowerCase()).slice(0, 32)
+  );
+}
 
-  const { writeFile } = await fsPromises();
-  await ensureDataDir();
-  await writeFile(dataFile(), JSON.stringify(data, null, 2));
+export async function registerStudio(
+  name: string,
+  email: string,
+  password: string,
+) {
+  const id = accountId(email);
+  if (
+    email.toLowerCase() === "demo@proofalbum.test" ||
+    password.length < 12 ||
+    password.length > 128
+  )
+    throw new Error("Invalid credentials");
+  const studioId = id.replace("user_", "studio_");
+  const createdAt = nowIso();
+  await insertWorkspace(id, {
+    users: [{ id, email: email.toLowerCase(), name, createdAt }],
+    credential: hashPassword(password),
+    studios: [
+      { id: studioId, ownerUserId: id, name, slug: slugify(name), createdAt },
+    ],
+    studioMembers: [
+      {
+        id: createId("member"),
+        studioId,
+        userId: id,
+        role: "owner",
+        createdAt,
+      },
+    ],
+    subscriptions: [
+      {
+        id: createId("sub"),
+        studioId,
+        plan: "free",
+        status: "active",
+        createdAt,
+      },
+    ],
+    clients: [],
+    projects: [],
+    albumVersions: [],
+    spreads: [],
+    comments: [],
+    approvals: [],
+    shareLinks: [],
+    emailEvents: [],
+  });
+  return id;
+}
+
+export async function authenticateStudio(email: string, password: string) {
+  const id = accountId(email);
+  const data = await loadWorkspace(id);
+  if (!data?.credential) {
+    hashPassword(password);
+    return null;
+  }
+  return verifyPassword(password, data.credential) ? id : null;
+}
+
+function proofOwner(token: string) {
+  return /^(user_[a-f0-9]{32})[.]/.exec(token)?.[1] || DEMO_USER_ID;
+}
+
+// Sample reviews must never change another visitor's demo, even after approval.
+async function proofData(token: string, mutate = false) {
+  if (token === DEMO_SHARE_TOKEN && process.env.NODE_ENV !== "test") {
+    const jar = await (await import("next/headers")).cookies();
+    let key = jar.get("sample_review")?.value;
+    if (!key || !/^sample_[a-f0-9]{32}$/.test(key)) {
+      if (!mutate) return readData();
+      key = "sample_" + hmacDigest(createShareToken()).slice(0, 32);
+      jar.set("sample_review", key, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/proof",
+        maxAge: 3600,
+      });
+    }
+    const workspace = await loadWorkspace(key);
+    if (workspace) return workspace;
+    const seed = await readData();
+    if (!mutate) return seed;
+    seed.users[0].id = key;
+    seed.studios[0].ownerUserId = key;
+    seed.studioMembers[0].userId = key;
+    await insertWorkspace(key, seed);
+    return loadWorkspace(key);
+  }
+  const id = proofOwner(token);
+  if (id === DEMO_USER_ID) return readData();
+  return loadWorkspace(id);
+}
+
+function assertEditable(version: AlbumVersion) {
+  if (version.approvedAt || version.status === "approved")
+    throw new Error("Approved albums are locked. Create a revised version.");
+}
+
+function revision(data: ProofAlbumData, version: AlbumVersion) {
+  const spreads = data.spreads
+    .filter((s) => s.albumVersionId === version.id)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  return hmacDigest(
+    JSON.stringify([
+      version.id,
+      spreads.map((s) => [s.id, s.storageKey, s.sortOrder]),
+    ]),
+  );
 }
 
 function getStudioIdForUser(data: ProofAlbumData, userId: string) {
@@ -440,8 +511,14 @@ function assertStorageLimit(
   const versionIds = data.albumVersions
     .filter((version) => projectIds.includes(version.projectId))
     .map((version) => version.id);
+  const counted = new Set<string>();
   const usedBytes = data.spreads
-    .filter((spread) => versionIds.includes(spread.albumVersionId))
+    .filter(
+      (spread) =>
+        versionIds.includes(spread.albumVersionId) &&
+        !counted.has(spread.storageKey) &&
+        counted.add(spread.storageKey),
+    )
     .reduce((total, spread) => total + spread.sizeBytes, 0);
   const allowedBytes = limit * 1024 * 1024 * 1024;
 
@@ -453,12 +530,12 @@ function assertStorageLimit(
 }
 
 export async function getUser(userId: string) {
-  const data = await readData();
-  return data.users.find((user) => user.id === userId);
+  const data = await loadWorkspace(userId);
+  return data?.users.find((user) => user.id === userId);
 }
 
 export async function getDashboardData(userId: string) {
-  const data = await readData();
+  const data = await readData(userId);
   const studioId = getStudioIdForUser(data, userId);
   const studio = data.studios.find((item) => item.id === studioId);
 
@@ -476,10 +553,9 @@ export async function getDashboardData(userId: string) {
   const activeProjects = projects.filter(
     (project) => project.status === "active",
   );
-  const totalStorageBytes = data.spreads.reduce(
-    (total, spread) => total + spread.sizeBytes,
-    0,
-  );
+  const totalStorageBytes = [
+    ...new Map(data.spreads.map((s) => [s.storageKey, s])).values(),
+  ].reduce((total, spread) => total + spread.sizeBytes, 0);
 
   return {
     studio,
@@ -512,7 +588,7 @@ export async function getProjectDetail(
   userId: string,
   projectId: string,
 ): Promise<ProjectDetail> {
-  const data = await readData();
+  const data = await readData(userId);
   const project = assertProjectAccess(data, userId, projectId);
   const versions = data.albumVersions
     .filter((version) => version.projectId === project.id)
@@ -550,7 +626,7 @@ export async function updateStudio(
   userId: string,
   input: { name: string; logoUrl?: string; brandColor?: string },
 ) {
-  const data = await readData();
+  const data = await readData(userId);
   const studioId = getStudioIdForUser(data, userId);
   const studio = data.studios.find((item) => item.id === studioId);
 
@@ -576,7 +652,7 @@ export async function createProject(
     clientPhone?: string;
   },
 ) {
-  const data = await readData();
+  const data = await readData(userId);
   const studioId = getStudioIdForUser(data, userId);
   assertProjectLimit(data, studioId);
   const createdAt = nowIso();
@@ -626,8 +702,11 @@ export async function createProject(
 }
 
 export async function archiveProject(userId: string, projectId: string) {
-  const data = await readData();
+  const data = await readData(userId);
   const project = assertProjectAccess(data, userId, projectId);
+  data.shareLinks = data.shareLinks.filter(
+    (link) => link.projectId !== projectId,
+  );
   project.status = "archived";
   project.archivedAt = nowIso();
   await writeData(data);
@@ -635,7 +714,7 @@ export async function archiveProject(userId: string, projectId: string) {
 }
 
 export async function createAlbumVersion(userId: string, projectId: string) {
-  const data = await readData();
+  const data = await readData(userId);
   const project = assertProjectAccess(data, userId, projectId);
   const existing = data.albumVersions.filter(
     (version) => version.projectId === project.id,
@@ -649,6 +728,31 @@ export async function createAlbumVersion(userId: string, projectId: string) {
     createdAt: nowIso(),
   };
 
+  if (project.status !== "active") throw new Error("Archived album");
+  const previous = existing.sort(
+    (a, b) => b.versionNumber - a.versionNumber,
+  )[0];
+  if (previous) {
+    for (const spread of data.spreads.filter(
+      (s) => s.albumVersionId === previous.id,
+    )) {
+      data.spreads.push({
+        ...spread,
+        id: createId("spread"),
+        albumVersionId: version.id,
+        createdAt: version.createdAt,
+      });
+    }
+  }
+  // A reviewer with an old tab must not approve a superseded draft.
+  const retired = new Set(
+    existing
+      .filter((v) => !v.approvedAt && v.status !== "approved")
+      .map((v) => v.id),
+  );
+  data.shareLinks = data.shareLinks.filter(
+    (l) => !retired.has(l.albumVersionId),
+  );
   data.albumVersions.push(version);
   await writeData(data);
   return version;
@@ -658,7 +762,7 @@ export async function uploadSpreads(
   userId: string,
   input: { projectId: string; albumVersionId: string; files: File[] },
 ) {
-  const data = await readData();
+  const data = await readData(userId);
   const project = assertProjectAccess(data, userId, input.projectId);
   const version = data.albumVersions.find(
     (item) => item.id === input.albumVersionId && item.projectId === project.id,
@@ -667,7 +771,11 @@ export async function uploadSpreads(
   if (!version) {
     throw new Error("Album version not found.");
   }
+  assertEditable(version);
+  if (project.status !== "active") throw new Error("Archived album");
 
+  if (isCloud() && input.files.some(isPdfFile))
+    throw new Error("Export PDF pages as images first.");
   if (input.files.length === 0) {
     throw new Error("Choose at least one JPG, PNG, or PDF file.");
   }
@@ -773,7 +881,7 @@ export async function reorderSpread(
     direction: "up" | "down";
   },
 ) {
-  const data = await readData();
+  const data = await readData(userId);
   const project = assertProjectAccess(data, userId, input.projectId);
   const version = data.albumVersions.find(
     (item) => item.id === input.albumVersionId && item.projectId === project.id,
@@ -782,6 +890,8 @@ export async function reorderSpread(
   if (!version) {
     throw new Error("Album version not found.");
   }
+  assertEditable(version);
+  if (project.status !== "active") throw new Error("Archived album");
 
   const spreads = data.spreads
     .filter((spread) => spread.albumVersionId === version.id)
@@ -803,11 +913,28 @@ export async function reorderSpread(
   return spreads;
 }
 
+async function removeUnused(
+  data: ProofAlbumData,
+  keys: (string | undefined)[],
+) {
+  for (const key of new Set(keys)) {
+    if (
+      !key ||
+      data.spreads.some((s) =>
+        [s.storageKey, s.thumbnailKey, s.sourceKey].includes(key),
+      )
+    )
+      continue;
+    await removeStoredAsset(key).catch(() =>
+      console.warn("Private file cleanup needs attention"),
+    );
+  }
+}
 export async function deleteSpread(
   userId: string,
   input: { projectId: string; albumVersionId: string; spreadId: string },
 ) {
-  const data = await readData();
+  const data = await readData(userId);
   const project = assertProjectAccess(data, userId, input.projectId);
   const version = data.albumVersions.find(
     (item) => item.id === input.albumVersionId && item.projectId === project.id,
@@ -816,7 +943,13 @@ export async function deleteSpread(
   if (!version) {
     throw new Error("Album version not found.");
   }
+  assertEditable(version);
+  if (project.status !== "active") throw new Error("Archived album");
 
+  const removed = data.spreads.find(
+    (s) => s.id === input.spreadId && s.albumVersionId === version.id,
+  );
+  if (!removed) throw new Error("Spread not found.");
   data.spreads = data.spreads.filter(
     (spread) =>
       !(
@@ -837,6 +970,11 @@ export async function deleteSpread(
   });
 
   await writeData(data);
+  await removeUnused(data, [
+    removed.storageKey,
+    removed.thumbnailKey,
+    removed.sourceKey,
+  ]);
 }
 
 export async function replaceSpread(
@@ -848,7 +986,7 @@ export async function replaceSpread(
     file: File;
   },
 ) {
-  const data = await readData();
+  const data = await readData(userId);
   const project = assertProjectAccess(data, userId, input.projectId);
   const version = data.albumVersions.find(
     (item) => item.id === input.albumVersionId && item.projectId === project.id,
@@ -860,6 +998,8 @@ export async function replaceSpread(
   if (!version || !spread) {
     throw new Error("Spread not found.");
   }
+  assertEditable(version);
+  if (project.status !== "active") throw new Error("Archived album");
 
   validateUploadFile(input.file);
   if (isPdfFile(input.file)) {
@@ -868,7 +1008,17 @@ export async function replaceSpread(
     );
   }
 
-  assertStorageLimit(data, project.studioId, input.file.size);
+  const old = [spread.storageKey, spread.thumbnailKey, spread.sourceKey];
+  const retained =
+    spread.sourceKey ||
+    data.spreads.some(
+      (s) => s !== spread && s.storageKey === spread.storageKey,
+    );
+  assertStorageLimit(
+    data,
+    project.studioId,
+    input.file.size - (retained ? 0 : spread.sizeBytes),
+  );
 
   const bytes = Buffer.from(await input.file.arrayBuffer());
   const extension = path.extname(input.file.name).toLowerCase();
@@ -888,7 +1038,21 @@ export async function replaceSpread(
   spread.height = dimensions.height;
 
   await writeData(data);
+  await removeUnused(data, old);
   return spread;
+}
+
+export async function revokeShareLink(
+  userId: string,
+  projectId: string,
+  linkId: string,
+) {
+  const data = await readData(userId);
+  const project = assertProjectAccess(data, userId, projectId);
+  data.shareLinks = data.shareLinks.filter(
+    (l) => l.id !== linkId || l.projectId !== project.id,
+  );
+  await writeData(data);
 }
 
 export async function createShareLink(
@@ -900,7 +1064,7 @@ export async function createShareLink(
     expiresAt?: string;
   },
 ) {
-  const data = await readData();
+  const data = await readData(userId);
   const project = assertProjectAccess(data, userId, input.projectId);
   const version = data.albumVersions.find(
     (item) => item.id === input.albumVersionId && item.projectId === project.id,
@@ -910,7 +1074,23 @@ export async function createShareLink(
     throw new Error("Album version not found.");
   }
 
-  const token = createShareToken();
+  if (!data.spreads.some((s) => s.albumVersionId === version.id))
+    throw new Error("Upload a spread before sharing.");
+  if (project.status !== "active") throw new Error("This album is archived.");
+  if (input.expiresAt && !(Date.parse(input.expiresAt) > Date.now()))
+    throw new Error("Choose a future expiry.");
+  if (
+    !version.approvedAt &&
+    data.albumVersions.some(
+      (v) =>
+        v.projectId === project.id && v.versionNumber > version.versionNumber,
+    )
+  )
+    throw new Error("Share the latest revision.");
+  const token =
+    userId === DEMO_USER_ID
+      ? createShareToken()
+      : userId + "." + createShareToken();
   const link: ShareLink = {
     id: createId("share"),
     projectId: project.id,
@@ -921,11 +1101,17 @@ export async function createShareLink(
     createdAt: nowIso(),
   };
 
-  version.status = "shared";
+  if (version.status === "draft") version.status = "shared";
   data.shareLinks.push(link);
   await writeData(data);
 
   return { link, token };
+}
+
+function ownerFromStudio(id: string) {
+  if (id === DEMO_STUDIO_ID) return DEMO_USER_ID;
+  if (!/^studio_[a-f0-9]{32}$/.test(id)) throw new Error("Unknown studio");
+  return id.replace("studio_", "user_");
 }
 
 export async function recordEmailEvent(input: {
@@ -935,7 +1121,7 @@ export async function recordEmailEvent(input: {
   subject: string;
   type: EmailEventType;
 }) {
-  const data = await readData();
+  const data = await readData(ownerFromStudio(input.studioId));
   data.emailEvents.push({
     id: createId("email"),
     createdAt: nowIso(),
@@ -949,7 +1135,8 @@ export async function getProofByToken(
   password?: string,
   accessGranted = false,
 ): Promise<ProofSession | null> {
-  const data = await readData();
+  const data = await proofData(token);
+  if (!data) return null;
   const tokenHash = hashShareToken(token);
   const shareLink = data.shareLinks.find(
     (link) => link.tokenHash === tokenHash,
@@ -970,8 +1157,15 @@ export async function getProofByToken(
     return null;
   }
 
-  shareLink.lastViewedAt = nowIso();
-  await writeData(data);
+  if (project.status !== "active") return null;
+  const saved = data.approvals
+    .filter(
+      (a) =>
+        a.albumVersionId === version.id &&
+        a.linkId === shareLink.id &&
+        a.revision === revision(data, version),
+    )
+    .at(-1);
 
   return {
     studio: projectStudio(data, project),
@@ -982,7 +1176,10 @@ export async function getProofByToken(
     comments: data.comments
       .filter((comment) => comment.albumVersionId === version.id)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    shareLink,
+    revision: revision(data, version),
+    receipt: saved
+      ? { id: saved.id, createdAt: saved.createdAt, decision: saved.decision }
+      : undefined,
   };
 }
 
@@ -991,13 +1188,15 @@ export async function addCommentByToken(input: {
   password?: string;
   accessGranted?: boolean;
   spreadId: string;
+  revision: string;
   authorName: string;
   authorEmail: string;
   body: string;
   x?: number;
   y?: number;
 }) {
-  const data = await readData();
+  const data = await proofData(input.token, true);
+  if (!data) throw new Error("Proofing link not found.");
   const tokenHash = hashShareToken(input.token);
   const shareLink = data.shareLinks.find(
     (link) => link.tokenHash === tokenHash,
@@ -1027,6 +1226,13 @@ export async function addCommentByToken(input: {
 
   const studio = projectStudio(data, project);
   const owner = data.users.find((user) => user.id === studio.ownerUserId);
+  const current = data.albumVersions.find(
+    (v) => v.id === shareLink.albumVersionId,
+  );
+  if (!current || project.status !== "active") throw new SaveConflict();
+  if (current.approvedAt || current.status === "approved")
+    throw new SaveConflict();
+  if (input.revision !== revision(data, current)) throw new SaveConflict();
   const comment: Comment = {
     id: createId("comment"),
     spreadId: spread.id,
@@ -1060,11 +1266,14 @@ export async function submitDecisionByToken(input: {
   accessGranted?: boolean;
   clientName: string;
   clientEmail: string;
+  revision: string;
+  confirmed: boolean;
   decision: ApprovalDecision;
   message?: string;
   ipHash?: string;
 }) {
-  const data = await readData();
+  const data = await proofData(input.token, true);
+  if (!data) throw new Error("Proofing link not found.");
   const shareLink = data.shareLinks.find(
     (link) => link.tokenHash === hashShareToken(input.token),
   );
@@ -1085,7 +1294,25 @@ export async function submitDecisionByToken(input: {
     throw new Error("Proofing record not found.");
   }
 
+  if (project.status !== "active" || version.projectId !== project.id)
+    throw new SaveConflict();
+  const current = revision(data, version);
+  if (
+    input.revision !== current ||
+    version.approvedAt ||
+    version.status === "approved"
+  )
+    throw new SaveConflict();
+  const spreads = data.spreads.filter((s) => s.albumVersionId === version.id);
+  if (!spreads.length || spreads.some((s) => s.sourcePage))
+    throw new Error("Use exported images for approval.");
+  if (input.decision === "approved" && !input.confirmed)
+    throw new Error("Confirm approval first.");
+  if (input.decision === "changes_requested" && !input.message?.trim())
+    throw new Error("Enter a change request.");
   const approval: Approval = {
+    revision: current,
+    linkId: shareLink.id,
     id: createId("approval"),
     albumVersionId: version.id,
     clientName: input.clientName,
@@ -1126,7 +1353,7 @@ export async function resolveComment(
   projectId: string,
   commentId: string,
 ) {
-  const data = await readData();
+  const data = await readData(userId);
   const project = assertProjectAccess(data, userId, projectId);
   const projectVersionIds = data.albumVersions
     .filter((version) => version.projectId === project.id)
@@ -1149,7 +1376,7 @@ export async function exportProjectCommentsCsv(
   userId: string,
   projectId: string,
 ) {
-  const data = await readData();
+  const data = await readData(userId);
   const project = assertProjectAccess(data, userId, projectId);
   const versions = data.albumVersions.filter(
     (version) => version.projectId === project.id,
@@ -1174,7 +1401,10 @@ export async function exportProjectCommentsCsv(
     });
 
   const escape = (value: unknown) =>
-    `"${String(value).replaceAll('"', '""').replaceAll("\n", " ")}"`;
+    `"${String(value)
+      .replace(/^(\s*[=+@-])/, "'$1")
+      .replaceAll('"', '""')
+      .replaceAll("\n", " ")}"`;
 
   return [
     [
@@ -1192,37 +1422,6 @@ export async function exportProjectCommentsCsv(
     .join("\n");
 }
 
-export async function setSubscriptionPlan(
-  userId: string,
-  plan: SubscriptionPlan,
-  stripeCustomerId?: string,
-) {
-  const data = await readData();
-  const studioId = getStudioIdForUser(data, userId);
-  const subscription = data.subscriptions.find(
-    (item) => item.studioId === studioId,
-  );
-
-  if (subscription) {
-    subscription.plan = plan;
-    subscription.status = "active";
-    subscription.stripeCustomerId =
-      stripeCustomerId || subscription.stripeCustomerId;
-  } else {
-    data.subscriptions.push({
-      id: createId("sub"),
-      studioId,
-      plan,
-      status: "active",
-      stripeCustomerId,
-      createdAt: nowIso(),
-    });
-  }
-
-  await writeData(data);
-  return subscription;
-}
-
 export async function setSubscriptionPlanForStudio(input: {
   studioId: string;
   plan: SubscriptionPlan;
@@ -1231,12 +1430,18 @@ export async function setSubscriptionPlanForStudio(input: {
   status?: "trialing" | "active" | "past_due" | "canceled" | "incomplete";
   currentPeriodEnd?: string;
 }) {
-  const data = await readData();
+  const data = await readData(ownerFromStudio(input.studioId));
   const subscription = data.subscriptions.find(
     (item) => item.studioId === input.studioId,
   );
 
   if (subscription) {
+    if (
+      subscription.stripeSubscriptionId &&
+      subscription.stripeSubscriptionId !== input.stripeSubscriptionId &&
+      (subscription.status !== "canceled" || input.status === "canceled")
+    )
+      return;
     subscription.plan = input.plan;
     subscription.status = input.status || "active";
     subscription.stripeCustomerId =

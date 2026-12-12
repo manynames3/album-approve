@@ -13,8 +13,9 @@ const sharp = require(
   }),
 );
 const root = fileURLToPath(new URL("../", import.meta.url));
-const output = path.join(root, "public/product");
-const reportDir = path.join(root, "docs/visual-review");
+const output = process.env.CAPTURE_DIR || path.join(root, "public/product");
+const reportDir =
+  process.env.CAPTURE_DIR || path.join(root, "docs/visual-review");
 const base = "http://127.0.0.1:4317";
 const report = {
   sourceCommit: process.env.GITHUB_SHA || "local",
@@ -37,7 +38,13 @@ const server = spawn(
   ],
   {
     cwd: root,
-    env: { ...process.env, NEXT_PUBLIC_APP_URL: base },
+    env: {
+      ...process.env,
+      PROOFALBUM_STORAGE: "memory",
+      PROOFALBUM_LOCAL_DEMO: "1",
+      PROOFALBUM_SECRET: "disposable-local-visual-fixture",
+      NEXT_PUBLIC_APP_URL: base,
+    },
     stdio: ["ignore", "pipe", "pipe"],
   },
 );
@@ -55,7 +62,11 @@ const clientDiagnostics = [];
 async function ready(page) {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForFunction(() => {
-    const images = [...document.querySelectorAll("[data-spread-canvas] img")];
+    const images = [
+      ...document.querySelectorAll(
+        "[data-spread-canvas] img, #draft figure img",
+      ),
+    ];
     return (
       images.length > 0 &&
       images.every(
@@ -67,6 +78,9 @@ async function ready(page) {
       )
     );
   });
+  await page
+    .locator("[data-spread-canvas] img, #draft figure img")
+    .evaluateAll((images) => Promise.all(images.map((img) => img.decode())));
   await page.evaluate(
     () =>
       new Promise((resolve) =>
@@ -112,6 +126,25 @@ async function capture(page, name, locator) {
     channels.some((channel) => channel.stdev > 12),
     name + " is blank",
   );
+  if (name.startsWith("landing-")) {
+    // A complete document screenshot can still contain a blank white album.
+    const rect = await page.locator("#draft figure img").boundingBox();
+    const { width, height } = await sharp(buffer).metadata();
+    const left = Math.max(0, Math.ceil(rect.x));
+    const top = Math.max(0, Math.ceil(rect.y));
+    const area = {
+      left,
+      top,
+      width: Math.min(width - left, Math.floor(rect.width)),
+      height: Math.min(height - top, Math.floor(rect.height)),
+    };
+    const crop = await sharp(buffer).extract(area).png().toBuffer();
+    const pixels = await sharp(crop).stats();
+    assert(
+      pixels.channels.some((c) => c.stdev > 18),
+      name + " is missing the album photo",
+    );
+  }
   const optimized = await sharp(buffer).webp({ quality: 88 }).toBuffer();
   await writeFile(path.join(output, name + ".webp"), optimized);
   const { width, height } = await sharp(optimized).metadata();
@@ -133,7 +166,9 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   assert(available, "Production server did not start: " + serverLog);
-  browser = await chromium.launch();
+  browser = await chromium.launch(
+    process.env.BROWSER_CHANNEL ? { channel: process.env.BROWSER_CHANNEL } : {},
+  );
   let context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
     timezoneId: "UTC",
@@ -170,16 +205,16 @@ try {
   await page.goto(base + "/");
   await ready(page);
   await checkLayout(page, "Desktop homepage fits without overflow");
-  const previewImage = page.locator(
-    "[data-product-preview] [data-spread-canvas] img",
-  );
+  const previewImage = page.locator("#draft figure img");
   assert(
     (await previewImage.boundingBox()).y < 1000,
     "Product visual is below the first viewport",
   );
-  await page.getByRole("button", { name: "Preview Portraits spread" }).click();
+  assert((await previewImage.getAttribute("src")).includes("opening.webp"));
+  await page.locator('header a[href="#revision"]').click();
+  await page.locator('#revision img[src*="portraits.webp"]').waitFor();
+  await page.goto(base + "/");
   await ready(page);
-  assert((await previewImage.getAttribute("src")).includes("portraits.webp"));
   await capture(page, "landing-desktop");
 
   await page.goto(base + "/proof/demo-proof-token");
@@ -267,7 +302,7 @@ try {
   await page
     .getByRole("button", { name: "Confirm approval", exact: true })
     .click();
-  await page.waitForURL(/submitted=approved/);
+  await page.waitForURL(/receipt=approval_/);
   await page
     .getByRole("status")
     .filter({ hasText: "Your approval was recorded" })
@@ -285,9 +320,7 @@ try {
     await page.goto(base + "/");
     await ready(page);
     await checkLayout(page, "Homepage at " + viewport.width + "px");
-    const box = await page
-      .locator("[data-product-preview] [data-spread-canvas] img")
-      .boundingBox();
+    const box = await page.locator("#draft figure img").boundingBox();
     assert(
       box.y < viewport.height,
       "Product image is below first viewport at " + viewport.width,
@@ -324,6 +357,7 @@ try {
   observePage(page);
   await page.goto(base + "/sign-in");
   await page.getByLabel("Email", { exact: true }).fill("demo@proofalbum.test");
+  await page.locator("input[name=password]").fill("local-demo-access");
   await page.getByRole("button", { name: /sign in|continue|open/i }).click();
   await page.waitForURL(/dashboard/);
   await page.goto(base + "/dashboard/projects/project_harper_album");
@@ -352,13 +386,11 @@ try {
     })
       .png()
       .toBuffer();
-    await page
-      .locator("#replacement-spread_cover")
-      .setInputFiles({
-        name: filename,
-        mimeType: "image/png",
-        buffer: fixture,
-      });
+    await page.locator("#replacement-spread_cover").setInputFiles({
+      name: filename,
+      mimeType: "image/png",
+      buffer: fixture,
+    });
     await page
       .locator('label[for="replacement-spread_cover"]')
       .filter({ hasText: filename })

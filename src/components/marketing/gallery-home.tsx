@@ -57,16 +57,22 @@ export default function GalleryHome() {
         <section id="draft" className={styles.hero} data-sc-act="flow">
           <div className={styles.heroCopy}>
             <p className={styles.audience}>Album proofing for photographers</p>
-            <h1 className={display.className}>Album Approve</h1>
+            <h1 className={display.className}>
+              Get your album approved before it goes to print.
+            </h1>
             <p className={styles.heroLead}>
-              Your photographs. Their feedback. A clear approval.
+              Share one link. See feedback on each spread. Keep a record of the
+              exact version your client approved.
             </p>
             <Link
               href="/proof/demo-proof-token"
               prefetch={false}
               className={styles.textLink}
             >
-              View demo proof <ArrowRight size={18} aria-hidden />
+              Open sample album <ArrowRight size={18} aria-hidden />
+            </Link>{" "}
+            <Link prefetch={false} className={styles.textLink} href="#workflow">
+              Watch 24-second demo
             </Link>
           </div>
           <div className={styles.albumShelf}>
@@ -121,7 +127,9 @@ export default function GalleryHome() {
           data-sc-act="flow"
         >
           <div className={styles.chapterHeading}>
-            <h2 className={display.className}>A note with a place.</h2>
+            <h2 className={display.className}>
+              See exactly where a change belongs.
+            </h2>
             <p>
               Clients review the album through one link and pin a comment
               directly to the spread. No client account required.
@@ -166,7 +174,9 @@ export default function GalleryHome() {
           data-sc-act="flow"
         >
           <div className={styles.chapterHeading}>
-            <h2 className={display.className}>That note. This revision.</h2>
+            <h2 className={display.className}>
+              Replace the spread. Keep the feedback.
+            </h2>
             <p>
               The studio replaces the requested spread with a new exported file.
               Its comments stay attached to the same spread.
@@ -202,7 +212,9 @@ export default function GalleryHome() {
           data-sc-act="flow"
         >
           <div className={styles.chapterHeading}>
-            <h2 className={display.className}>An explicit decision.</h2>
+            <h2 className={display.className}>
+              Lock the version your client approves.
+            </h2>
             <p>
               After the note is resolved, the client confirms which album
               version they approve. The decision is recorded with that version.
@@ -268,13 +280,13 @@ export default function GalleryHome() {
           <div className={styles.chapterHeading}>
             <h2 className={display.className}>Find your studio&apos;s fit.</h2>
             <p>
-              Planned monthly plans, from a single album to regular studio
-              proofing. Explore the workflow before a configured rollout.
+              Start with one active album. Compare planned monthly pricing as
+              your studio grows.
             </p>
           </div>
           <PricingPlans />
           <p className={styles.smallCopy}>
-            Plan buttons open the studio preview, not a paid checkout.{" "}
+            All plans open the free studio pilot.{" "}
             <Link href="/pricing">View plan details</Link>.
           </p>
         </section>
@@ -291,10 +303,9 @@ export default function GalleryHome() {
               gallery are public.
             </p>
             <p>
-              <strong>This hosted preview is non-durable.</strong> Uploads,
-              notes, and approvals can disappear when its memory resets. Use
-              fictional files here. Production identity and durable storage
-              still need implementation.
+              <strong>The public sample is temporary.</strong> Use fictional
+              files during the pilot. Keep your originals and a separate record
+              of each decision.
             </p>
           </div>
           <div className={styles.faq}>
@@ -309,9 +320,8 @@ export default function GalleryHome() {
             <details>
               <summary>Can I upload a PDF?</summary>
               <p>
-                PDF import exists, but it currently creates page placeholders
-                rather than rendering your design. Use JPG or PNG exports to
-                review actual spreads.
+                Export each spread as a JPG or PNG first. PDF placeholders
+                cannot be approved.
               </p>
             </details>
             <details>

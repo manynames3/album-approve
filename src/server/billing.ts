@@ -62,13 +62,22 @@ export function getStripeClient() {
   return stripeClient;
 }
 
-function priceEnvForPlan(plan: SubscriptionPlan) {
+export function priceEnvForPlan(plan: SubscriptionPlan) {
   return {
     starter: process.env.STRIPE_STARTER_PRICE_ID,
     pro: process.env.STRIPE_PRO_PRICE_ID,
     studio: process.env.STRIPE_STUDIO_PRICE_ID,
     free: undefined,
   }[plan];
+}
+
+export function billingEnabled(plan: SubscriptionPlan) {
+  return !!(
+    process.env.PROOFALBUM_STORAGE === "r2" &&
+    process.env.STRIPE_SECRET_KEY &&
+    process.env.STRIPE_WEBHOOK_SECRET &&
+    priceEnvForPlan(plan)
+  );
 }
 
 export async function createCheckoutSession(input: {
@@ -80,16 +89,12 @@ export async function createCheckoutSession(input: {
   const stripe = getStripeClient();
   const priceId = priceEnvForPlan(input.plan);
 
-  if (!stripe || !priceId || input.plan === "free") {
-    return {
-      mode: "stub" as const,
-      url: `${input.baseUrl}/dashboard/billing?checkout=stub&plan=${input.plan}`,
-    };
-  }
+  if (!stripe || !priceId || !billingEnabled(input.plan)) return null;
 
   const session = await stripe.checkout.sessions.create({
     mode: "subscription",
     customer_email: input.customerEmail,
+    subscription_data: { metadata: { studioId: input.studioId } },
     client_reference_id: input.studioId,
     line_items: [{ price: priceId, quantity: 1 }],
     success_url: `${input.baseUrl}/dashboard/billing?checkout=success`,

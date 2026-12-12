@@ -10,6 +10,8 @@ Upload spreads. Collect pinned feedback. Record approval of a specific album ver
 
 > **Hosted preview: non-durable storage.** The Worker uses `PROOFALBUM_STORAGE=memory`. Projects, uploads, comments, and approvals live only in the serving isolate and can disappear when it is recycled or redeployed. Separate isolates do not share this state. Use fictional files, not real client work; this is not a production storage or approval archive.
 
+**Private pilot:** [Run the separate R2-backed Worker locally](docs/deployment.md#private-pilot). This branch adds independent studio accounts, password-protected links, conflict detection, and revision-specific approval locks. The public demo does not use the pilot bucket.
+
 ## Workflow Demo
 
 [![Studio upload workspace from the desktop workflow recording](public/product/workflow-demo-desktop-poster.webp)](https://album-approve.hangi87.workers.dev/#workflow)
@@ -53,7 +55,7 @@ Core user flows:
 - **UI:** Tailwind CSS, shadcn/ui-style primitives, Radix UI, lucide-react icons.
 - **Validation:** Zod schemas for server actions and proofing forms.
 - **Persistence:** Local JSON store under `.data`; isolate-local memory for the hosted preview. Supabase Postgres migration and readiness boundary exist, but application persistence is not wired to Supabase.
-- **Storage:** Local files or in-memory buffers behind signed asset URLs. Fictional sample assets and the workflow video use public static delivery. Durable private object storage remains a production target.
+- **Storage:** Local files or in-memory buffers behind signed asset URLs. Fictional sample assets and the workflow video use public static delivery. A separate invitation-only Worker supports private R2 storage.
 - **Payments:** Stripe Checkout and webhook integration with safe local fallbacks when Stripe env vars are missing.
 - **Email:** Resend-ready email boundary with local notification logging when credentials are absent.
 - **Testing:** Vitest plus Playwright browser scripts for proof-token scoping, comments/approvals, replacement behavior, signed assets, CSV export, and workflow playback.
@@ -102,7 +104,7 @@ npm run seed
 npm run dev
 ```
 
-Open `http://localhost:3000`, sign in with `demo@proofalbum.test`, and open the sample proof link from the project page.
+Visit [the sample proof](http://localhost:3000/proof/demo-proof-token) or [create a new studio](http://localhost:3000/sign-up) with a unique test password. The sample reviewer needs no account. The demo dashboard is reserved for explicitly enabled local fixtures.
 
 Useful commands:
 
@@ -125,7 +127,7 @@ Both scripts require Playwright and a browser installation; `PLAYWRIGHT_MODULE` 
 
 ## Environment Variables
 
-See `.env.example`. The local development preview runs without external credentials. Environment values alone do not enable production persistence or identity: implement and validate those adapters before accepting real client work.
+See `.env.example`. The local development preview runs without external credentials. See the [pilot runbook](docs/deployment.md#private-pilot) for the separate R2 and rate-limit bindings.
 
 Important variables:
 
@@ -143,15 +145,13 @@ Important variables:
 
 The initial Postgres schema is in `supabase/migrations/0001_initial_schema.sql`. It includes studios, studio members, clients, projects, album versions, spreads, share links, comments, approvals, and subscriptions, plus starter RLS policies.
 
-Local preview uploads are written under `.data/uploads` and served only through signed asset URLs. JPG and PNG dimensions are extracted during upload. PDF imports are stored privately and converted into reviewable placeholder spreads per detected page. For production, replace local storage calls in `src/server/storage.ts` with Supabase Storage or S3-compatible private object storage and a real PDF page renderer.
+Local preview uploads are written under `.data/uploads` and served only through signed asset URLs. JPG and PNG dimensions are extracted during upload. PDF imports are stored privately and converted into reviewable placeholder spreads per detected page. The R2 pilot only accepts JPG and PNG. Placeholder pages cannot be approved.
 
 Hosted memory mode stores application data and uploaded bytes in `globalThis` state, not a database, R2, or persistent disk. A successful save is not a durable-save guarantee. The bundled public sample images and workflow video survive deployments because they are shipped static assets; uploaded files do not.
 
 ## Stripe And Email
 
-Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and the plan price IDs to enable real Stripe Checkout sessions and webhook subscription updates. When Stripe is not configured, checkout returns to the billing page in preview mode so the app remains usable.
-
-Set `RESEND_API_KEY` and `EMAIL_FROM` to send proofing emails. Without credentials, email events are recorded in the local preview store so notification behavior remains visible.
+Checkout is disabled unless the R2 pilot has Stripe credentials, a webhook secret and a configured plan price. Keep these unset during evaluation. The studio can copy a proof link without email. The UI reports delivery acceptance only when Resend returns a message ID.
 
 ## Deployment
 
@@ -161,18 +161,7 @@ The current live preview deploys to Cloudflare Workers with the OpenNext Cloudfl
 npm run deploy:cf
 ```
 
-The production target remains Supabase Postgres for relational data, private object storage for spreads, Stripe for subscriptions, and Resend for transactional email.
-
-The current deployment is a disposable preview. Creating a Supabase project or setting its keys does **not** replace the JSON/memory store; implement database-backed reads/writes and durable private storage first, then configure production identity and test studio isolation. The steps below configure external services, not a complete production rollout.
-
-1. Create the Supabase project and run `supabase/migrations/0001_initial_schema.sql`.
-2. Create a private storage bucket for album spreads.
-3. Configure Stripe products and webhook URL `/api/stripe/webhook`.
-4. Configure Resend sender/domain verification.
-5. Set production env vars in Cloudflare.
-6. Deploy with `npm run deploy:cf`.
-
-More detail is in [docs/deployment.md](docs/deployment.md).
+The preview command never migrates data. For a separate pilot, follow [the deployment runbook](docs/deployment.md#private-pilot).
 
 ## Security And Privacy Notes
 
@@ -184,7 +173,7 @@ The fictional demo spreads and product screenshots are intentionally public; rea
 - Assets require expiring signatures.
 - Dashboard access is separate from guest proofing access.
 - Approval events store timestamps and optional IP hashes.
-- Production should add rate limits to guest password attempts, comments, and approval submissions.
+- The R2 pilot rate limits account actions, proof unlocking and review submissions. Link access does not verify reviewer identity.
 
 More detail is in [docs/security.md](docs/security.md).
 
@@ -194,5 +183,5 @@ More detail is in [docs/security.md](docs/security.md).
 - Move large uploads to direct-to-storage uploads instead of Server Action request bodies.
 - Replace PDF placeholder previews with rendered page images.
 - Add team members, studio roles, and richer usage gates.
-- Add transactional email templates and webhook-driven subscription status sync.
+- Verify email ownership and recovery, rehearse restore, and test subscription lifecycle events before enabling payments.
 - Add a production onboarding/request-access flow before charging real studios.

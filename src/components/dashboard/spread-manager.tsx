@@ -39,12 +39,16 @@ type SpreadManagerSpread = Spread & {
 };
 
 type SpreadManagerProps = {
+  locked: boolean;
+  allowPdf: boolean;
   projectId: string;
   albumVersionId: string;
   spreads: SpreadManagerSpread[];
 };
 
 export function SpreadManager({
+  locked,
+  allowPdf,
   projectId,
   albumVersionId,
   spreads,
@@ -55,6 +59,8 @@ export function SpreadManager({
     Record<string, string>
   >({});
   const [isDragging, setIsDragging] = useState(false);
+  const [error, setError] = useState("");
+  const [progress, setProgress] = useState("");
   const [isUploading, setIsUploading] = useState(false);
 
   function updateSelectedFiles(files: FileList | null) {
@@ -81,8 +87,9 @@ export function SpreadManager({
             <div>
               <CardTitle>Album design files</CardTitle>
               <CardDescription>
-                Reorder, replace, or remove the spreads clients flip through in
-                the proof.
+                {locked
+                  ? "This version is locked. Create a revision to make changes."
+                  : "Reorder or replace the spreads in this proof."}
               </CardDescription>
             </div>
             <Badge variant="outline" className="bg-zinc-50 text-zinc-700">
@@ -143,70 +150,116 @@ export function SpreadManager({
                         <p>{spread.openCommentCount} open</p>
                       </div>
                     </div>
-                    <div className="grid gap-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex gap-2">
-                          <form action={reorderSpreadAction}>
-                            <input
-                              type="hidden"
-                              name="projectId"
-                              value={projectId}
-                            />
-                            <input
-                              type="hidden"
-                              name="albumVersionId"
-                              value={albumVersionId}
-                            />
-                            <input
-                              type="hidden"
-                              name="spreadId"
-                              value={spread.id}
-                            />
-                            <input type="hidden" name="direction" value="up" />
-                            <Button
-                              size="icon"
-                              variant="outline"
-                              aria-label={`Move ${spread.filename} up`}
-                              disabled={spreadIndex === 0}
-                            >
-                              <ArrowUp className="size-4" aria-hidden="true" />
-                            </Button>
-                          </form>
-                          <form action={reorderSpreadAction}>
-                            <input
-                              type="hidden"
-                              name="projectId"
-                              value={projectId}
-                            />
-                            <input
-                              type="hidden"
-                              name="albumVersionId"
-                              value={albumVersionId}
-                            />
-                            <input
-                              type="hidden"
-                              name="spreadId"
-                              value={spread.id}
-                            />
-                            <input
-                              type="hidden"
-                              name="direction"
-                              value="down"
-                            />
-                            <Button
-                              size="icon"
-                              variant="outline"
-                              aria-label={`Move ${spread.filename} down`}
-                              disabled={spreadIndex === spreads.length - 1}
-                            >
-                              <ArrowDown
-                                className="size-4"
-                                aria-hidden="true"
+                    {!locked && (
+                      <div className="grid gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex gap-2">
+                            <form action={reorderSpreadAction}>
+                              <input
+                                type="hidden"
+                                name="projectId"
+                                value={projectId}
                               />
+                              <input
+                                type="hidden"
+                                name="albumVersionId"
+                                value={albumVersionId}
+                              />
+                              <input
+                                type="hidden"
+                                name="spreadId"
+                                value={spread.id}
+                              />
+                              <input
+                                type="hidden"
+                                name="direction"
+                                value="up"
+                              />
+                              <Button
+                                size="icon"
+                                variant="outline"
+                                aria-label={`Move ${spread.filename} up`}
+                                disabled={spreadIndex === 0}
+                              >
+                                <ArrowUp
+                                  className="size-4"
+                                  aria-hidden="true"
+                                />
+                              </Button>
+                            </form>
+                            <form action={reorderSpreadAction}>
+                              <input
+                                type="hidden"
+                                name="projectId"
+                                value={projectId}
+                              />
+                              <input
+                                type="hidden"
+                                name="albumVersionId"
+                                value={albumVersionId}
+                              />
+                              <input
+                                type="hidden"
+                                name="spreadId"
+                                value={spread.id}
+                              />
+                              <input
+                                type="hidden"
+                                name="direction"
+                                value="down"
+                              />
+                              <Button
+                                size="icon"
+                                variant="outline"
+                                aria-label={`Move ${spread.filename} down`}
+                                disabled={spreadIndex === spreads.length - 1}
+                              >
+                                <ArrowDown
+                                  className="size-4"
+                                  aria-hidden="true"
+                                />
+                              </Button>
+                            </form>
+                          </div>
+                          <form action={deleteSpreadAction}>
+                            <input
+                              type="hidden"
+                              name="projectId"
+                              value={projectId}
+                            />
+                            <input
+                              type="hidden"
+                              name="albumVersionId"
+                              value={albumVersionId}
+                            />
+                            <input
+                              type="hidden"
+                              name="spreadId"
+                              value={spread.id}
+                            />
+                            <Button
+                              size="icon"
+                              variant="destructive"
+                              aria-label={`Delete ${spread.filename}`}
+                            >
+                              <Trash2 className="size-4" aria-hidden="true" />
                             </Button>
                           </form>
                         </div>
-                        <form action={deleteSpreadAction}>
+                        <form
+                          action={async (formData) => {
+                            try {
+                              const result =
+                                await replaceSpreadAction(formData);
+                              window.location.assign(result.redirectTo);
+                            } catch {
+                              setError(
+                                "Replacement failed. Check your file and refresh before trying again.",
+                              );
+                            }
+                          }}
+                          className="flex min-w-0 gap-2"
+                        >
                           <input
                             type="hidden"
                             name="projectId"
@@ -222,68 +275,39 @@ export function SpreadManager({
                             name="spreadId"
                             value={spread.id}
                           />
-                          <Button
-                            size="icon"
-                            variant="destructive"
-                            aria-label={`Delete ${spread.filename}`}
+                          <Input
+                            id={`replacement-${spread.id}`}
+                            name="replacement"
+                            type="file"
+                            accept="image/jpeg,image/png"
+                            aria-label={`Replacement file for ${spread.filename}`}
+                            className="sr-only"
+                            onChange={(event) =>
+                              setReplacementFiles((current) => ({
+                                ...current,
+                                [spread.id]:
+                                  event.target.files?.[0]?.name || "",
+                              }))
+                            }
+                          />
+                          <Label
+                            htmlFor={`replacement-${spread.id}`}
+                            className={buttonVariants({
+                              variant: "outline",
+                              className:
+                                "min-w-0 flex-1 cursor-pointer justify-start px-3",
+                            })}
                           >
-                            <Trash2 className="size-4" aria-hidden="true" />
-                          </Button>
+                            <FileUp className="size-4" aria-hidden="true" />
+                            <span className="truncate">
+                              {replacementFiles[spread.id] ||
+                                "Choose replacement"}
+                            </span>
+                          </Label>
+                          <ReplaceButton filename={spread.filename} />
                         </form>
                       </div>
-                      <form
-                        action={async (formData) => {
-                          const result = await replaceSpreadAction(formData);
-                          window.location.assign(result.redirectTo);
-                        }}
-                        className="flex min-w-0 gap-2"
-                      >
-                        <input
-                          type="hidden"
-                          name="projectId"
-                          value={projectId}
-                        />
-                        <input
-                          type="hidden"
-                          name="albumVersionId"
-                          value={albumVersionId}
-                        />
-                        <input
-                          type="hidden"
-                          name="spreadId"
-                          value={spread.id}
-                        />
-                        <Input
-                          id={`replacement-${spread.id}`}
-                          name="replacement"
-                          type="file"
-                          accept="image/jpeg,image/png"
-                          aria-label={`Replacement file for ${spread.filename}`}
-                          className="sr-only"
-                          onChange={(event) =>
-                            setReplacementFiles((current) => ({
-                              ...current,
-                              [spread.id]: event.target.files?.[0]?.name || "",
-                            }))
-                          }
-                        />
-                        <Label
-                          htmlFor={`replacement-${spread.id}`}
-                          className={buttonVariants({
-                            variant: "outline",
-                            className:
-                              "min-w-0 flex-1 cursor-pointer justify-start px-3",
-                          })}
-                        >
-                          <FileUp className="size-4" aria-hidden="true" />
-                          <span className="truncate">
-                            {replacementFiles[spread.id] ||
-                              "Choose replacement"}
-                          </span>
-                        </Label>
-                        <ReplaceButton filename={spread.filename} />
-                      </form>
-                    </div>
+                    )}
                   </figcaption>
                 </figure>
               ))}
@@ -295,87 +319,155 @@ export function SpreadManager({
                 No album design files uploaded
               </p>
               <p className="mt-1 text-sm text-zinc-500">
-                Upload exported JPG, PNG, or PDF spreads to create a flippable
-                client proof.
+                Upload exported JPG or PNG spreads to create a flippable client
+                proof.
               </p>
             </div>
           )}
         </CardContent>
       </Card>
 
-      <Card className="xl:sticky xl:top-6 xl:self-start">
-        <CardHeader>
-          <CardTitle>Upload album design files</CardTitle>
-          <CardDescription>
-            Drag exported album spreads here or browse. JPG/PNG are limited to
-            15 MB; PDF imports are limited to 50 MB.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            action={uploadSpreadsAction}
-            className="space-y-4"
-            onSubmit={() => setIsUploading(true)}
-          >
-            <input type="hidden" name="projectId" value={projectId} />
-            <input type="hidden" name="albumVersionId" value={albumVersionId} />
-            <Label
-              htmlFor={`spreads-${albumVersionId}`}
-              className={`flex min-h-48 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed p-6 text-center transition ${
-                isDragging
-                  ? "border-teal-500 bg-teal-50"
-                  : "border-zinc-300 bg-zinc-50 hover:border-emerald-300 hover:bg-emerald-50/60"
-              }`}
-              onDragOver={(event) => {
+      {!locked && (
+        <Card className="xl:sticky xl:top-6 xl:self-start">
+          <CardHeader>
+            <CardTitle>Upload album design files</CardTitle>
+            <CardDescription>
+              JPG or PNG, up to 15 MB per spread.{" "}
+              {allowPdf && "PDF creates placeholder pages only, up to 15 MB."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form
+              className="space-y-4"
+              onSubmit={async (event) => {
                 event.preventDefault();
-                setIsDragging(true);
+                const files = Array.from(inputRef.current?.files || []);
+                if (
+                  !files.length ||
+                  files.some(
+                    (f) =>
+                      f.size > 15 * 1024 * 1024 ||
+                      f.size === 0 ||
+                      ![
+                        "image/jpeg",
+                        "image/png",
+                        ...(allowPdf ? ["application/pdf"] : []),
+                      ].includes(f.type),
+                  )
+                ) {
+                  setError("Choose supported files up to 15 MB each.");
+                  return;
+                }
+                setIsUploading(true);
+                setError("");
+                let done = 0;
+                try {
+                  for (const file of files) {
+                    setProgress(
+                      "Uploading " + (done + 1) + " of " + files.length,
+                    );
+                    const body = new FormData();
+                    body.set("projectId", projectId);
+                    body.set("albumVersionId", albumVersionId);
+                    body.set("spreads", file);
+                    await uploadSpreadsAction(body);
+                    done++;
+                  }
+                  if (inputRef.current) inputRef.current.value = "";
+                  setSelectedFiles([]);
+                } catch {
+                  const retry = new DataTransfer();
+                  files.slice(done).forEach((f) => retry.items.add(f));
+                  if (inputRef.current) inputRef.current.files = retry.files;
+                  updateSelectedFiles(retry.files);
+                  setError(
+                    done +
+                      " of " +
+                      files.length +
+                      " files confirmed. Check the album before retrying the remaining files.",
+                  );
+                } finally {
+                  setIsUploading(false);
+                }
               }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
             >
-              <div className="flex size-11 items-center justify-center rounded-lg bg-white text-emerald-700 ring-1 ring-zinc-200">
-                <Upload className="size-6" aria-hidden="true" />
-              </div>
-              <span className="mt-3 text-sm font-medium">
-                Drop JPG, PNG, or exported PDF files
-              </span>
-              <span className="mt-1 text-xs text-zinc-500">
-                Each file becomes part of the client flip-through proof.
-              </span>
-            </Label>
-            <Input
-              ref={inputRef}
-              id={`spreads-${albumVersionId}`}
-              name="spreads"
-              type="file"
-              accept="image/jpeg,image/png,application/pdf"
-              multiple
-              onChange={(event) => updateSelectedFiles(event.target.files)}
-            />
-            {selectedFiles.length ? (
-              <div className="rounded-lg border bg-white p-3 text-sm">
-                <p className="font-medium">Ready to upload</p>
-                <ul className="mt-2 space-y-1 text-zinc-600">
-                  {selectedFiles.map((fileName) => (
-                    <li key={fileName} className="truncate">
-                      {fileName}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {isUploading ? (
-              <div className="rounded-lg bg-teal-50 p-3 text-sm text-teal-900">
-                Uploading and processing files...
-              </div>
-            ) : null}
-            <Button className="w-full gap-2" disabled={isUploading}>
-              <Upload className="size-4" aria-hidden="true" />
-              {isUploading ? "Uploading" : "Upload design files"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+              <input type="hidden" name="projectId" value={projectId} />
+              <input
+                type="hidden"
+                name="albumVersionId"
+                value={albumVersionId}
+              />
+              <Label
+                htmlFor={`spreads-${albumVersionId}`}
+                className={`flex min-h-48 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed p-6 text-center transition ${
+                  isDragging
+                    ? "border-teal-500 bg-teal-50"
+                    : "border-zinc-300 bg-zinc-50 hover:border-emerald-300 hover:bg-emerald-50/60"
+                }`}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={handleDrop}
+              >
+                <div className="flex size-11 items-center justify-center rounded-lg bg-white text-emerald-700 ring-1 ring-zinc-200">
+                  <Upload className="size-6" aria-hidden="true" />
+                </div>
+                <span className="mt-3 text-sm font-medium">
+                  Drop your exported spreads here
+                </span>
+                <span className="mt-1 text-xs text-zinc-500">
+                  Each file becomes part of the client flip-through proof.
+                </span>
+              </Label>
+              <Input
+                ref={inputRef}
+                id={`spreads-${albumVersionId}`}
+                name="spreads"
+                type="file"
+                accept={
+                  allowPdf
+                    ? "image/jpeg,image/png,application/pdf"
+                    : "image/jpeg,image/png"
+                }
+                disabled={isUploading}
+                multiple
+                onChange={(event) => updateSelectedFiles(event.target.files)}
+              />
+              {selectedFiles.length ? (
+                <div className="rounded-lg border bg-white p-3 text-sm">
+                  <p className="font-medium">Ready to upload</p>
+                  <ul className="mt-2 space-y-1 text-zinc-600">
+                    {selectedFiles.map((fileName) => (
+                      <li key={fileName} className="truncate">
+                        {fileName}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {error && (
+                <p role="alert" className="text-sm text-red-700">
+                  {error}
+                </p>
+              )}
+              {isUploading ? (
+                <div className="rounded-lg bg-teal-50 p-3 text-sm text-teal-900">
+                  {progress}
+                </div>
+              ) : null}
+              <Button
+                className="w-full gap-2"
+                disabled={isUploading || !selectedFiles.length}
+              >
+                <Upload className="size-4" aria-hidden="true" />
+                {isUploading ? "Uploading" : "Upload design files"}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

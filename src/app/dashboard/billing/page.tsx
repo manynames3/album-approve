@@ -8,7 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { PLAN_LIMITS } from "@/server/billing";
+import { PLAN_LIMITS, billingEnabled } from "@/server/billing";
 import { getCurrentUser } from "@/server/auth";
 import { getDashboardData } from "@/server/store";
 
@@ -28,11 +28,11 @@ export default async function BillingPage({
   const { subscription } = await getDashboardData(user.id);
   const checkoutMessage =
     params.checkout === "success"
-      ? "Checkout complete. Your plan is being updated."
+      ? "Check your current plan below for confirmation."
       : params.checkout === "cancelled"
         ? "Checkout was cancelled. Your plan was not changed."
         : params.checkout
-          ? "Plan selection saved for this workspace."
+          ? "Plan unchanged. Contact the studio administrator for billing access."
           : "";
 
   return (
@@ -49,10 +49,7 @@ export default async function BillingPage({
         <Card className="border-teal-200 bg-teal-50">
           <CardContent className="flex items-center gap-3 pt-0 text-teal-900">
             <Sparkles className="size-5" aria-hidden="true" />
-            <p className="text-sm">
-              {checkoutMessage}
-              {params.plan ? ` for ${params.plan}` : ""}.
-            </p>
+            <p className="text-sm">{checkoutMessage}</p>
           </CardContent>
         </Card>
       ) : null}
@@ -61,7 +58,7 @@ export default async function BillingPage({
         <CardHeader>
           <CardTitle>Current plan</CardTitle>
           <CardDescription>
-            Stored in the subscriptions table model.
+            Access reflects your current subscription.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-3">
@@ -84,8 +81,16 @@ export default async function BillingPage({
             </CardHeader>
             <CardContent className="space-y-4">
               <ul className="space-y-2 text-sm text-zinc-600">
-                <li>{config.activeProjects} active albums</li>
-                <li>{config.storageGb} GB storage</li>
+                <li>
+                  {config.activeProjects === 1
+                    ? "1 active album"
+                    : `${config.activeProjects} active albums`}
+                </li>
+                <li>
+                  {config.storageGb === "unlimited"
+                    ? "Unlimited storage"
+                    : `${config.storageGb} GB storage`}
+                </li>
                 <li>
                   {config.revisionHistory
                     ? "Revision history"
@@ -100,11 +105,22 @@ export default async function BillingPage({
               <form action="/api/billing/checkout" method="post">
                 <input type="hidden" name="plan" value={plan} />
                 <Button
+                  disabled={
+                    !billingEnabled(plan as keyof typeof PLAN_LIMITS) ||
+                    !!(
+                      subscription?.stripeSubscriptionId &&
+                      subscription.status !== "canceled"
+                    )
+                  }
                   className="w-full gap-2"
                   variant={plan === "free" ? "outline" : "default"}
                 >
                   <CreditCard className="size-4" aria-hidden="true" />
-                  {plan === subscription?.plan ? "Current plan" : "Choose plan"}
+                  {plan === subscription?.plan
+                    ? "Current plan"
+                    : !billingEnabled(plan as keyof typeof PLAN_LIMITS)
+                      ? "Planned"
+                      : "Choose plan"}
                 </Button>
               </form>
             </CardContent>

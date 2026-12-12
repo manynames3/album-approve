@@ -26,7 +26,7 @@ export default async function ProofPage({
   searchParams: Promise<{
     client?: string;
     email?: string;
-    submitted?: string;
+    receipt?: string;
     error?: string;
   }>;
 }) {
@@ -59,7 +59,9 @@ export default async function ProofPage({
             <CardContent>
               {query.error ? (
                 <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
-                  Password was not accepted.
+                  {query.error === "limit"
+                    ? "Too many attempts. Try again in one minute."
+                    : "Password was not accepted."}
                 </p>
               ) : null}
               <form action={unlockProofAction} className="space-y-4">
@@ -86,11 +88,59 @@ export default async function ProofPage({
     <>
       {token === DEMO_SHARE_TOKEN ? <DemoFunnel /> : null}
       <ProofViewer
-        proof={proof}
+        key={proof.revision + (proof.receipt?.id || "")}
+        proof={{
+          studio: { name: proof.studio.name },
+          project: { id: proof.project.id, title: proof.project.title },
+          version: proof.version,
+          revision: proof.revision,
+          spreads: proof.spreads.map(
+            ({
+              id,
+              width,
+              height,
+              signedUrl,
+              thumbnailUrl,
+              storageKey,
+              sourcePage,
+            }) => ({
+              id,
+              width,
+              height,
+              signedUrl,
+              thumbnailUrl,
+              storageKey: token === DEMO_SHARE_TOKEN ? storageKey : "",
+              sourcePage,
+            }),
+          ),
+          comments: proof.comments.map(
+            ({
+              id,
+              spreadId,
+              authorName,
+              body,
+              x,
+              y,
+              createdAt,
+              resolvedAt,
+            }) => ({
+              id,
+              spreadId,
+              authorName,
+              body,
+              x,
+              y,
+              createdAt,
+              resolvedAt,
+            }),
+          ),
+          receipt:
+            proof.receipt?.id === query.receipt ? proof.receipt : undefined,
+        }}
+        error={query.error}
         token={token}
-        defaultName={query.client || proof.client.name}
-        defaultEmail={query.email || proof.client.email}
-        submitted={query.submitted}
+        defaultName={token === DEMO_SHARE_TOKEN ? proof.client.name : ""}
+        defaultEmail={token === DEMO_SHARE_TOKEN ? proof.client.email : ""}
       />
     </>
   );

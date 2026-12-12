@@ -31,6 +31,7 @@ function comment() {
   const form = new FormData();
   for (const [key, value] of Object.entries({
     token: "demo-proof-token",
+    revision: "a".repeat(64),
     spreadId: "spread_ceremony",
     authorName: "Demo Reviewer",
     authorEmail: "reviewer@example.com",
@@ -50,7 +51,7 @@ describe("comment conversion measurement", () => {
       mocks.record.mock.invocationCallOrder[0],
     );
     expect(mocks.redirect).toHaveBeenCalledWith(
-      expect.stringContaining("#spread-spread_ceremony"),
+      "/proof/demo-proof-token?saved=comment#spread-spread_ceremony",
     );
   });
 

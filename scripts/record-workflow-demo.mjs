@@ -86,6 +86,7 @@ try {
     await studio
       .getByLabel("Email", { exact: true })
       .fill("demo@proofalbum.test");
+    await studio.locator("input[name=password]").fill("local-demo-access");
     await studio.getByRole("button", { name: "Continue", exact: true }).click();
     await studio.waitForURL(/\/dashboard/);
     await studio
@@ -209,6 +210,8 @@ try {
       .pressSequentially("Please use the wider aisle photo here.", {
         delay: 65,
       });
+    await page.locator("input[name=authorName]").fill("Maya Harper");
+    await page.locator("input[name=authorEmail]").fill("maya@example.test");
     await page.waitForTimeout(600);
     await click(
       page,
@@ -258,7 +261,7 @@ try {
       page,
       dialog.getByRole("button", { name: "Confirm approval", exact: true }),
     );
-    await page.waitForURL(/submitted=approved/);
+    await page.waitForURL(/receipt=approval_/);
     await page
       .getByRole("status")
       .filter({ hasText: /approval/i })

@@ -122,6 +122,8 @@ export type Approval = {
   decision: ApprovalDecision;
   message?: string;
   ipHash?: string;
+  revision?: string;
+  linkId?: string;
   createdAt: string;
 };
 
@@ -147,6 +149,7 @@ export type EmailEvent = {
 };
 
 export type ProofAlbumData = {
+  credential?: string;
   users: User[];
   studios: Studio[];
   studioMembers: StudioMember[];
@@ -190,5 +193,25 @@ export type ProofSession = {
   version: AlbumVersion;
   spreads: Array<Spread & { signedUrl: string; thumbnailUrl: string }>;
   comments: Comment[];
-  shareLink: ShareLink;
+  revision: string;
+  receipt?: Pick<Approval, "id" | "createdAt" | "decision">;
+};
+
+export type GuestProof = Pick<
+  ProofSession,
+  "version" | "revision" | "receipt"
+> & {
+  studio: Pick<Studio, "name">;
+  project: Pick<Project, "id" | "title">;
+  comments: Omit<Comment, "authorEmail" | "albumVersionId">[];
+  spreads: Pick<
+    ProofSession["spreads"][number],
+    | "id"
+    | "width"
+    | "height"
+    | "signedUrl"
+    | "thumbnailUrl"
+    | "storageKey"
+    | "sourcePage"
+  >[];
 };

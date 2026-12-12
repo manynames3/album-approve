@@ -44,14 +44,14 @@ import {
 } from "./spread-canvas";
 import { getDemoAlbumAsset } from "@/lib/demo-album";
 import { formatDateTime } from "@/lib/format";
-import type { ApprovalDecision, ProofSession } from "@/server/types";
+import type { ApprovalDecision, GuestProof } from "@/server/types";
 
 type ProofViewerProps = {
-  proof: ProofSession;
+  proof: GuestProof;
   token: string;
   defaultName: string;
   defaultEmail: string;
-  submitted?: string;
+  error?: string;
 };
 
 export function ProofViewer({
@@ -59,7 +59,7 @@ export function ProofViewer({
   token,
   defaultName,
   defaultEmail,
-  submitted,
+  error,
 }: ProofViewerProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [zoom, setZoom] = useState(1);
@@ -79,7 +79,7 @@ export function ProofViewer({
     subscribeReviewerIdentity,
     () => {
       try {
-        return localStorage.getItem(identityKey);
+        return sessionStorage.getItem(identityKey);
       } catch {
         return null;
       }
@@ -109,6 +109,9 @@ export function ProofViewer({
         ]
       : [],
   );
+  const locked =
+    proof.version.status === "approved" || !!proof.version.approvedAt;
+  const incomplete = proof.spreads.some((s) => s.sourcePage);
   const unresolvedCount = proof.comments.filter(
     (comment) => !comment.resolvedAt,
   ).length;
@@ -119,7 +122,7 @@ export function ProofViewer({
   function changeIdentity(name: string, email: string) {
     setFallbackIdentity({ name, email });
     try {
-      localStorage.setItem(identityKey, JSON.stringify({ name, email }));
+      sessionStorage.setItem(identityKey, JSON.stringify({ name, email }));
       window.dispatchEvent(new Event("album-approve:reviewer"));
     } catch {}
   }
@@ -200,6 +203,7 @@ export function ProofViewer({
   }
 
   function placePin(pin: SpreadPin) {
+    if (locked) return;
     setDraftPin(pin);
     setSelectedComment(null);
     setComposerOpen(true);
@@ -239,7 +243,7 @@ export function ProofViewer({
       pins={pins}
       draftPin={draftPin}
       selectedPin={selectedComment}
-      onPlacePin={placePin}
+      onPlacePin={locked ? undefined : placePin}
       onSelectPin={(id) => {
         setSelectedComment(id);
         setFullScreen(false);
@@ -277,15 +281,26 @@ export function ProofViewer({
         </div>
       </header>
 
-      {submitted === "approved" || submitted === "changes_requested" ? (
+      {error && (
+        <p role="alert" className="bg-amber-50 text-center text-sm p-4">
+          {error === "limit"
+            ? "Too many submissions. Wait one minute and try again."
+            : "This album has changed. Your submission was not saved. Review the latest spreads before trying again."}
+        </p>
+      )}
+      {proof.receipt ? (
         <div
           role="status"
           className="border-b border-teal-100 bg-teal-50 px-4 py-3 text-center text-sm text-teal-900"
         >
-          {submitted === "approved"
+          {proof.receipt.decision === "approved"
             ? "Your approval was recorded"
             : "Your change request was recorded"}{" "}
-          for version {proof.version.versionNumber}.
+          for version {proof.version.versionNumber}.{" "}
+          <span className="block text-xs break-all mt-1">
+            {formatDateTime(proof.receipt.createdAt)} · Receipt{" "}
+            {proof.receipt.id}
+          </span>
         </div>
       ) : null}
 
@@ -304,7 +319,10 @@ export function ProofViewer({
           )}
           <div className="mt-5 flex items-center justify-between gap-3 text-xs text-zinc-500">
             <span>{proof.spreads.length} spreads</span>
-            <span>{activeComments.length} comments on this spread</span>
+            <a href="#feedback" className="text-teal-800 underline">
+              {activeComments.length}{" "}
+              {activeComments.length === 1 ? "comment" : "comments"} · Feedback
+            </a>
           </div>
           <div
             aria-label="Choose a spread"
@@ -358,6 +376,7 @@ export function ProofViewer({
 
         <aside
           aria-label="Album feedback"
+          id="feedback"
           className="min-w-0 border-t border-zinc-200 lg:border-t-0 lg:border-l"
         >
           <section className="border-b border-zinc-200 p-5">
@@ -370,7 +389,7 @@ export function ProofViewer({
             <p className="mt-2 break-words text-xs text-zinc-500">
               Reviewing as {clientName || "guest"}
             </p>
-            {!composerOpen ? (
+            {!locked && !composerOpen ? (
               <Button
                 variant="outline"
                 className="mt-4 w-full"
@@ -383,13 +402,14 @@ export function ProofViewer({
               </Button>
             ) : null}
 
-            {composerOpen ? (
+            {!locked && composerOpen ? (
               <form
                 action={addProofCommentAction}
                 key={activeSpread.id}
                 className="mt-4 space-y-3"
               >
                 <input type="hidden" name="token" value={token} />
+                <input type="hidden" name="revision" value={proof.revision} />
                 <input type="hidden" name="spreadId" value={activeSpread.id} />
                 {draftPin ? (
                   <>
@@ -512,26 +532,39 @@ export function ProofViewer({
             data-review-decision
             className="border-t border-zinc-200 p-5"
           >
-            <h2 className="text-sm font-semibold">Finish your review</h2>
-            <p className="mt-2 text-xs leading-5 text-zinc-500">
-              Your decision is recorded against version{" "}
-              {proof.version.versionNumber}. {unresolvedCount} open{" "}
-              {unresolvedCount === 1 ? "comment" : "comments"} across this
-              album.
-            </p>
-            <Button
-              className="mt-4 w-full"
-              onClick={() => finishReview("approved")}
-            >
-              <CheckCircle2 className="size-4" aria-hidden /> Approve album
-            </Button>
-            <Button
-              variant="outline"
-              className="mt-2 w-full"
-              onClick={() => finishReview("changes_requested")}
-            >
-              Request changes
-            </Button>
+            {locked ? (
+              <p className="text-sm">
+                Version {proof.version.versionNumber} is approved and locked.
+                Contact your photographer for a revision.
+              </p>
+            ) : incomplete ? (
+              <p className="text-sm">
+                Ask the studio for JPG or PNG spreads before approval.
+              </p>
+            ) : (
+              <>
+                <h2 className="text-sm font-semibold">Finish your review</h2>
+                <p className="mt-2 text-xs leading-5 text-zinc-500">
+                  Your decision is recorded against version{" "}
+                  {proof.version.versionNumber}. {unresolvedCount} open{" "}
+                  {unresolvedCount === 1 ? "comment" : "comments"} across this
+                  album.
+                </p>
+                <Button
+                  className="mt-4 w-full"
+                  onClick={() => finishReview("approved")}
+                >
+                  <CheckCircle2 className="size-4" aria-hidden /> Approve album
+                </Button>
+                <Button
+                  variant="outline"
+                  className="mt-2 w-full"
+                  onClick={() => finishReview("changes_requested")}
+                >
+                  Request changes
+                </Button>
+              </>
+            )}
           </section>
         </aside>
       </div>
@@ -584,6 +617,7 @@ export function ProofViewer({
           </DialogDescription>
           <form action={submitProofDecisionAction} className="space-y-4">
             <input type="hidden" name="token" value={token} />
+            <input type="hidden" name="revision" value={proof.revision} />
             <input type="hidden" name="decision" value={decision} />
             <ReviewerFields
               prefix="decision"
@@ -611,6 +645,7 @@ export function ProofViewer({
               <label className="flex items-start gap-2 text-sm leading-6 text-zinc-600">
                 <input
                   type="checkbox"
+                  name="confirmed"
                   required
                   className="mt-1.5 accent-teal-700"
                 />{" "}
@@ -707,7 +742,7 @@ function AlbumSurface({
   onZoom,
   onFullScreen,
 }: {
-  spread: ProofSession["spreads"][number];
+  spread: GuestProof["spreads"][number];
   projectTitle: string;
   index: number;
   count: number;
@@ -716,7 +751,7 @@ function AlbumSurface({
   pins: CanvasComment[];
   draftPin: SpreadPin | null;
   selectedPin: string | null;
-  onPlacePin: (pin: SpreadPin) => void;
+  onPlacePin?: (pin: SpreadPin) => void;
   onSelectPin: (id: string) => void;
   onMove: (index: number) => void;
   onZoom: (zoom: number) => void;

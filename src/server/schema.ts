@@ -4,6 +4,7 @@ export const emailSchema = z.string().trim().email().max(254);
 
 export const authSchema = z.object({
   email: emailSchema,
+  password: z.string().min(12).max(128),
   name: z.string().trim().min(2).max(80).optional(),
 });
 
@@ -36,6 +37,7 @@ export const proofCommentSchema = z.object({
   token: z.string().min(8),
   password: z.string().optional(),
   spreadId: z.string().min(1),
+  revision: z.string().length(64),
   authorName: z.string().trim().min(2).max(100),
   authorEmail: emailSchema,
   body: z.string().trim().min(2).max(1200),
@@ -49,10 +51,18 @@ export const proofDecisionSchema = z
     password: z.string().optional(),
     clientName: z.string().trim().min(2).max(100),
     clientEmail: emailSchema,
+    revision: z.string().length(64),
+    confirmed: z.boolean(),
     decision: z.enum(["approved", "changes_requested"]),
     message: z.string().trim().max(1200).optional().or(z.literal("")),
   })
   .superRefine((value, context) => {
+    if (value.decision === "approved" && !value.confirmed)
+      context.addIssue({
+        code: "custom",
+        path: ["confirmed"],
+        message: "Confirm approval first.",
+      });
     if (value.decision === "changes_requested" && !value.message?.trim()) {
       context.addIssue({
         code: "custom",

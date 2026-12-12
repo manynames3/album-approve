@@ -33,31 +33,26 @@ export async function sendEmailOrLog(input: {
     content: input.html,
   });
 
-  if (resend) {
-    try {
-      await resend.emails.send({
-        from,
-        to: input.to,
-        subject: input.subject,
-        html,
-      });
-    } catch {
-      await resend.emails.send({
-        from,
-        to: input.to,
-        subject: input.subject,
-        html,
-      });
-    }
+  if (!resend || !process.env.EMAIL_FROM) return false;
+  try {
+    const result = await resend.emails.send({
+      from,
+      to: input.to,
+      subject: input.subject,
+      html,
+    });
+    if (result.error || !result.data?.id) return false;
+  } catch {
+    return false;
   }
-
   await recordEmailEvent({
     studioId: input.studioId,
     projectId: input.projectId,
     to: input.to,
     subject: input.subject,
     type: input.type,
-  });
+  }).catch(() => console.warn("Could not record email activity"));
+  return true;
 }
 
 function renderEmailShell(input: { subject: string; content: string }) {

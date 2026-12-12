@@ -30,7 +30,7 @@ export default async function SettingsPage() {
           Studio settings
         </h1>
         <p className="mt-2 text-sm text-zinc-600">
-          Configure the branding clients see in proofing links and emails.
+          Set the studio name clients see in their proof.
         </p>
       </div>
 
@@ -38,7 +38,8 @@ export default async function SettingsPage() {
         <CardHeader>
           <CardTitle>Branding</CardTitle>
           <CardDescription>
-            These fields appear on client proofing links and proofing emails.
+            Your name appears above the album title. Logo and color are stored
+            preferences.
           </CardDescription>
         </CardHeader>
         <CardContent>

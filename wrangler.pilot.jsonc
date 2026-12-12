@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "album-approve-pilot",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-05-11",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+  },
+  "observability": {
+    "enabled": false,
+  },
+  "ratelimits": [
+    {
+      "name": "PROOF_LIMIT",
+      "namespace_id": "72602",
+      "simple": { "limit": 15, "period": 60 },
+    },
+  ],
+  "r2_buckets": [
+    { "binding": "ALBUMS", "bucket_name": "album-approve-private" },
+  ],
+  "vars": {
+    "APP_URL": "https://album-approve-pilot.hangi87.workers.dev",
+    "PROOFALBUM_STORAGE": "r2",
+  },
+}

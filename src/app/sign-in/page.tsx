@@ -15,7 +15,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export default function SignInPage() {
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
+  const { error } = await searchParams;
   return (
     <main className="grid min-h-screen bg-zinc-100 px-4 py-8 lg:grid-cols-[1fr_460px] lg:px-8">
       <section className="hidden min-h-[calc(100vh-4rem)] flex-col justify-between rounded-xl border bg-zinc-950 p-8 text-white lg:flex">
@@ -37,7 +42,10 @@ export default function SignInPage() {
             Review albums, collect notes, and close approvals.
           </h1>
           <div className="mt-8 grid gap-3 text-sm text-zinc-300">
-            <DemoPoint icon={ShieldCheck} label="Private signed proof links" />
+            <DemoPoint
+              icon={ShieldCheck}
+              label="Password-protected proof links"
+            />
             <DemoPoint
               icon={MessageSquareText}
               label="Pinned spread-level feedback"
@@ -46,7 +54,7 @@ export default function SignInPage() {
           </div>
         </div>
         <p className="text-sm text-zinc-400">
-          Seeded with the Harper Wedding Album workflow.
+          Your studio workspace is separate from the public sample.
         </p>
       </section>
 
@@ -60,6 +68,12 @@ export default function SignInPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
+            {process.env.PROOFALBUM_STORAGE === "memory" && (
+              <p className="mb-4 text-sm text-amber-800">
+                Temporary preview. Use fictional data. Workspaces can disappear
+                between visits.
+              </p>
+            )}
             <form action={signInAction} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
@@ -71,6 +85,25 @@ export default function SignInPage() {
                   required
                 />
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="password">Password</Label>
+                <Input
+                  id="password"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  minLength={12}
+                  maxLength={128}
+                />
+              </div>
+              {error && (
+                <p role="alert" className="text-sm text-red-700">
+                  {error === "limit"
+                    ? "Too many attempts. Try again in a minute."
+                    : "Check your email and password and try again."}
+                </p>
+              )}
               <Button className="w-full">Continue</Button>
             </form>
             <p className="mt-4 text-sm text-zinc-600">
